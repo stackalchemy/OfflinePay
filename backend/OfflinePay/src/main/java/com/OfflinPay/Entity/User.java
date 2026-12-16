@@ -30,6 +30,8 @@ public class User {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
+
+
     public User() {
     }
 
@@ -88,4 +90,6 @@ public class User {
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
+
+
 }

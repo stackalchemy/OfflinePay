@@ -2,6 +2,7 @@ package com.OfflinPay.Exception;
 
 
 import com.OfflinPay.DTO.ValidationExceptionResponseDTO;
+import com.OfflinPay.DTO.response.ExceptionForResourceNotFound;
 import com.OfflinPay.DTO.response.ExceptionforDuplicate;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.cglib.core.Local;
@@ -17,6 +18,26 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ExceptionForResourceNotFound>handleResourceNotFoundException
+                                                                             (ResourceNotFoundException ex,
+                                                                                 HttpServletRequest request){
+
+        ExceptionForResourceNotFound resourceNotFoundException=new ExceptionForResourceNotFound(
+                ex.getMessage(),
+                LocalDateTime.now(),
+                HttpStatus.NOT_FOUND.value(),
+                HttpStatus.NOT_FOUND.getReasonPhrase(),
+                request.getRequestURI());
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(resourceNotFoundException);
+    }
+
+
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ValidationExceptionResponseDTO> handleValidException(MethodArgumentNotValidException ex,
@@ -65,6 +86,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<String>handleGenericException(Exception ex){
+
+        ex.printStackTrace();
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body("something went wrong ");
