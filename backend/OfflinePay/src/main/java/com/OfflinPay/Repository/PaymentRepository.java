@@ -1,0 +1,13 @@
+package com.OfflinPay.Repository;
+
+
+import com.OfflinPay.Entity.Account;
+import com.OfflinPay.Entity.PaymentTransaction;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+
+public interface PaymentRepository extends JpaRepository<PaymentTransaction, Long> {
+
+
+}
