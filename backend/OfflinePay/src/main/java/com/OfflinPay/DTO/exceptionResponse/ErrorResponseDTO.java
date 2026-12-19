@@ -1,21 +1,13 @@
-package com.OfflinPay.DTO.response;
+package com.OfflinPay.DTO.exceptionResponse;
 
 import java.time.LocalDateTime;
 
-public class ExceptionForResourceNotFound {
+public class ErrorResponseDTO {
     private LocalDateTime timestamp;
     private int Status_code;
     private String error;
     private String message;
     private String path;
-
-    public ExceptionForResourceNotFound(String message, LocalDateTime timestamp, int status_code, String error, String path) {
-        this.message = message;
-        this.timestamp = timestamp;
-        Status_code = status_code;
-        this.error = error;
-        this.path = path;
-    }
 
     public LocalDateTime getTimestamp() {
         return timestamp;
@@ -56,4 +48,7 @@ public class ExceptionForResourceNotFound {
     public void setPath(String path) {
         this.path = path;
     }
+
+
+
 }

@@ -30,9 +30,23 @@ public class User {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
+    @OneToOne(mappedBy = "user")
+    private Account account;
+
 
 
     public User() {
+    }
+
+    public Account getAccount() {
+        return account;
+    }
+
+    public void setAccount(Account account) {
+        this.account = account;
+        if (account != null) {
+            account.setUser(this);
+        }
     }
 
     public Long getId() {

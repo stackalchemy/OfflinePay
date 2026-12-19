@@ -1,21 +1,24 @@
-package com.OfflinPay.DTO.response;
+package com.OfflinPay.DTO.exceptionResponse;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
-public class ExceptionforDuplicate {
+public class ValidationExceptionResponseDTO {
 
     private LocalDateTime timestamp;
-    private int Status_code;
+    private int statusCode;
     private String error;
     private String message;
     private String path;
+    private Map<String,String> FieldErrors;
 
-    public ExceptionforDuplicate(LocalDateTime timestamp, int status_code, String error, String message, String path) {
+    public ValidationExceptionResponseDTO(LocalDateTime timestamp, int statusCode, String error, String message, String path, Map<String, String> fieldErrors) {
         this.timestamp = timestamp;
-        Status_code = status_code;
+        this.statusCode = statusCode;
         this.error = error;
         this.message = message;
         this.path = path;
+        FieldErrors = fieldErrors;
     }
 
     public LocalDateTime getTimestamp() {
@@ -26,12 +29,12 @@ public class ExceptionforDuplicate {
         this.timestamp = timestamp;
     }
 
-    public int getStatus_code() {
-        return Status_code;
+    public int getStatusCode() {
+        return statusCode;
     }
 
-    public void setStatus_code(int status_code) {
-        Status_code = status_code;
+    public void setStatusCode(int statusCode) {
+        this.statusCode = statusCode;
     }
 
     public String getError() {
@@ -56,5 +59,13 @@ public class ExceptionforDuplicate {
 
     public void setPath(String path) {
         this.path = path;
+    }
+
+    public Map<String, String> getFieldErrors() {
+        return FieldErrors;
+    }
+
+    public void setFieldErrors(Map<String, String> fieldErrors) {
+        FieldErrors = fieldErrors;
     }
 }

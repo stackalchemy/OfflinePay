@@ -1,11 +1,11 @@
 package com.OfflinPay.Exception;
 
 
-import com.OfflinPay.DTO.ValidationExceptionResponseDTO;
-import com.OfflinPay.DTO.response.ExceptionForResourceNotFound;
-import com.OfflinPay.DTO.response.ExceptionforDuplicate;
+import com.OfflinPay.DTO.exceptionResponse.ErrorResponseDTO;
+import com.OfflinPay.DTO.exceptionResponse.ValidationExceptionResponseDTO;
+import com.OfflinPay.DTO.exceptionResponse.ExceptionForResourceNotFound;
+import com.OfflinPay.DTO.exceptionResponse.ExceptionforDuplicate;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.cglib.core.Local;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -80,6 +80,22 @@ public class GlobalExceptionHandler {
                        .body(exceptionforDuplicate);
     }
 
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponseDTO> handleIllegalStateException(
+            IllegalStateException ex,
+            HttpServletRequest request) {
+
+        ErrorResponseDTO error = new ErrorResponseDTO();
+
+        error.setStatus_code(HttpStatus.CONFLICT.value());
+        error.setError("Conflict");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
 
 
 

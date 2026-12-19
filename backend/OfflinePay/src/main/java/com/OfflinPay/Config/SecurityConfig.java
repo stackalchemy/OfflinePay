@@ -28,6 +28,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/users/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/accounts/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/accounts/**").permitAll()
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/accounts/**").permitAll()
+
+
+
+
                         .anyRequest().authenticated()
                 );
 
