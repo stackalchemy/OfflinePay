@@ -29,5 +29,18 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 
+
+# Environment variables
+.env
+.env.*
+
+# RSA private keys
+private_key.b64
+*.pem
+*.key
+
+# Local application secrets
+secrets/
+
 ### VS Code ###
 .vscode/

@@ -33,6 +33,11 @@ public class User {
     @OneToOne(mappedBy = "user")
     private Account account;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private UserRole role = UserRole.USER;
+
+
 
 
     public User() {
@@ -105,5 +110,11 @@ public class User {
         this.createdAt = createdAt;
     }
 
+    public UserRole getRole() {
+        return role;
+    }
 
+    public void setRole(UserRole role) {
+        this.role = role;
+    }
 }
