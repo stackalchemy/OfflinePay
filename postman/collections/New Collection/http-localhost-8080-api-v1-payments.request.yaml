@@ -1,0 +1,17 @@
+$kind: http-request
+name: http://localhost:8080/api/v1/payments
+description: ""
+url: http://localhost:8080/api/v1/payments
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"senderAccountId\": 2,\r
+
+    \  \"receiverAccountNumber\": \"809428108499\",\r
+
+    \  \"amount\": 0.00\r
+
+    }"
+order: 2000

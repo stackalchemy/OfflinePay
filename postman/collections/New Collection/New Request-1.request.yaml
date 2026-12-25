@@ -1,0 +1,50 @@
+$kind: http-request
+name: New Request
+url: http://localhost:8080/api/v1/payments
+method: POST
+scripts:
+  - type: afterResponse
+    code: |-
+      const url = pm.environment.get("http://localhost:8080") + "/api/v1/payments";
+
+      const requests = [
+          {
+              senderAccountId: 1,
+              receiverAccountNumber: "418311999901",
+              amount: 500
+          },
+          {
+              senderAccountId: 1,
+              receiverAccountNumber: "404641416590",
+              amount: 700
+          }
+      ];
+
+      const results = requests.map((payload, index) => {
+          return new Promise((resolve) => {
+              pm.sendRequest({
+                  url: url,
+                  method: "POST",
+                  header: {
+                      "Content-Type": "application/json"
+                  },
+                  body: {
+                      mode: "raw",
+                      raw: JSON.stringify(payload)
+                  }
+              }, (error, response) => {
+                  resolve({
+                      request: index + 1,
+                      error: error ? error.message : null,
+                      status: response ? response.code : null,
+                      body: response ? response.json() : null
+                  });
+              });
+          });
+      });
+
+      const responses = await Promise.all(results);
+
+      console.log("Concurrent payment results:", responses);
+    language: text/javascript
+order: 3000
