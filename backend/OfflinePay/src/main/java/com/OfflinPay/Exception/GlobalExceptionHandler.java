@@ -1,6 +1,7 @@
 package com.OfflinPay.Exception;
 
-
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import com.OfflinPay.DTO.exceptionResponse.ErrorResponseDTO;
 import com.OfflinPay.DTO.exceptionResponse.ValidationExceptionResponseDTO;
 import com.OfflinPay.DTO.exceptionResponse.ExceptionForResourceNotFound;
@@ -95,6 +96,15 @@ public class GlobalExceptionHandler {
         error.setTimestamp(LocalDateTime.now());
 
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> handleIllegalArgumentException(
+            IllegalArgumentException ex) {
+
+        return ResponseEntity
+                .badRequest()
+                .body(ex.getMessage());
     }
 
 

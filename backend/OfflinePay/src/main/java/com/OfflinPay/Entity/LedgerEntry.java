@@ -1,3 +1,4 @@
+
 package com.OfflinPay.Entity;
 
 import jakarta.persistence.*;
@@ -6,20 +7,31 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name="LedgerEntry")
+@Table(name = "LedgerEntry")
 public class LedgerEntry {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long Id;
 
+    // Reference to a normal account-to-account payment
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "payment_transaction_id", nullable = false)
+    @JoinColumn(name = "payment_transaction_id")
     private PaymentTransaction paymentTransaction;
 
+    // Reference to an offline wallet load or withdrawal
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "account_id", nullable = false)
+    @JoinColumn(name = "offline_wallet_transaction_id")
+    private OfflineWalletTransaction offlineWalletTransaction;
+
+    // Financial owner: either main account or offline wallet
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
     private Account account;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "offline_wallet_id")
+    private OfflineWallet offlineWallet;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -55,12 +67,29 @@ public class LedgerEntry {
         this.paymentTransaction = paymentTransaction;
     }
 
+    public OfflineWalletTransaction getOfflineWalletTransaction() {
+        return offlineWalletTransaction;
+    }
+
+    public void setOfflineWalletTransaction(
+            OfflineWalletTransaction offlineWalletTransaction) {
+        this.offlineWalletTransaction = offlineWalletTransaction;
+    }
+
     public Account getAccount() {
         return account;
     }
 
     public void setAccount(Account account) {
         this.account = account;
+    }
+
+    public OfflineWallet getOfflineWallet() {
+        return offlineWallet;
+    }
+
+    public void setOfflineWallet(OfflineWallet offlineWallet) {
+        this.offlineWallet = offlineWallet;
     }
 
     public EntryType getEntryType() {
