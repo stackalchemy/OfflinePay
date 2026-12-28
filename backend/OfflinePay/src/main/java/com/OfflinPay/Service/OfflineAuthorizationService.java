@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import com.OfflinPay.Repository.AccountRepository;
+import java.util.List;
 
 @Service
 public class OfflineAuthorizationService {
@@ -21,17 +23,19 @@ public class OfflineAuthorizationService {
     private final OfflineWalletRepository offlineWalletRepository;
     private final OfflineAuthorizationRepository authorizationRepository;
     private final DeviceRepository deviceRepository;
+    private final AccountRepository accountRepository;
 
     public OfflineAuthorizationService(
             UserRepository userRepository,
             OfflineWalletRepository offlineWalletRepository,
             OfflineAuthorizationRepository authorizationRepository,
-            DeviceRepository deviceRepository) {
+            DeviceRepository deviceRepository, AccountRepository accountRepository) {
 
         this.userRepository = userRepository;
         this.offlineWalletRepository = offlineWalletRepository;
         this.authorizationRepository = authorizationRepository;
         this.deviceRepository = deviceRepository;
+        this.accountRepository = accountRepository;
     }
 
     @Transactional
@@ -67,30 +71,14 @@ public class OfflineAuthorizationService {
             throw new IllegalStateException("User is not active");
         }
         // Verify device identifier
+
+// 1. Validate device identifier
         if (deviceIdentifier == null || deviceIdentifier.isBlank()) {
             throw new IllegalArgumentException(
                     "Device identifier is required");
         }
 
-// Find registered device
-        Device device = deviceRepository
-                .findByDeviceIdentifierWithLock(deviceIdentifier)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Device not found"));
-
-// Verify device ownership
-        if (!device.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException(
-                    "This device does not belong to the authenticated user");
-        }
-
-// Verify device status
-        if (device.getStatus() != DeviceStatus.ACTIVE) {
-            throw new IllegalStateException(
-                    "Device is not active");
-        }
-
-        // 4. Find main account
+// 2. Find main account
         Account account = user.getAccount();
 
         if (account == null) {
@@ -98,15 +86,27 @@ public class OfflineAuthorizationService {
                     "Main account not found");
         }
 
-        if (account.getStatus() != AccountStatus.ACTIVE) {
+// 3. Lock main account
+        List<Account> lockedAccounts =
+                accountRepository.findAccountsWithLock(
+                        List.of(account.getId()));
+
+        if (lockedAccounts.isEmpty()) {
+            throw new ResourceNotFoundException(
+                    "Main account not found");
+        }
+
+        Account lockedAccount = lockedAccounts.get(0);
+
+        if (lockedAccount.getStatus() != AccountStatus.ACTIVE) {
             throw new IllegalStateException(
                     "Main account is not active");
         }
 
-        // 5. Lock offline wallet
+// 4. Lock offline wallet
         OfflineWallet wallet =
                 offlineWalletRepository.findByAccountIdWithLock(
-                                account.getId())
+                                lockedAccount.getId())
                         .orElseThrow(() ->
                                 new ResourceNotFoundException(
                                         "Offline wallet not found"));
@@ -115,6 +115,25 @@ public class OfflineAuthorizationService {
             throw new IllegalStateException(
                     "Offline wallet is not active");
         }
+
+// 5. Lock device
+        Device device = deviceRepository
+                .findByDeviceIdentifierWithLock(deviceIdentifier)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Device not found"));
+
+// 6. Verify device ownership
+        if (!device.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException(
+                    "This device does not belong to the authenticated user");
+        }
+
+// 7. Verify device status
+        if (device.getStatus() != DeviceStatus.ACTIVE) {
+            throw new IllegalStateException(
+                    "Device is not active");
+        }
+
 
         // 6. Calculate available balance
         BigDecimal availableBalance =
@@ -168,6 +187,8 @@ public class OfflineAuthorizationService {
         }
 
         // 2. Find authorization to identify its wallet
+
+// 2. Find authorization to identify its wallet
         OfflineAuthorization reference =
                 authorizationRepository.findByAuthorizationId(authorizationId)
                         .orElseThrow(() ->
@@ -176,19 +197,40 @@ public class OfflineAuthorizationService {
 
         Long walletId = reference.getOfflineWallet().getId();
 
-        // 3. Lock the wallet first
-        OfflineWallet wallet = offlineWalletRepository
-                .findById(reference.getOfflineWallet().getId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Offline wallet not found"));
+// 3. Find wallet's account
+        OfflineWallet walletReference =
+                offlineWalletRepository.findById(walletId)
+                        .orElseThrow(() ->
+                                new ResourceNotFoundException(
+                                        "Offline wallet not found"));
 
-        // Use the existing wallet lock query through its account ID
-        wallet = offlineWalletRepository.findByAccountIdWithLock(
-                        wallet.getAccount().getId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Offline wallet not found"));
+        Account accountReference = walletReference.getAccount();
+
+        if (accountReference == null) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+// 4. Lock main account
+        List<Account> lockedAccounts =
+                accountRepository.findAccountsWithLock(
+                        List.of(accountReference.getId()));
+
+        if (lockedAccounts.isEmpty()) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+// 5. Lock offline wallet
+        OfflineWallet wallet =
+                offlineWalletRepository.findByAccountIdWithLock(
+                                accountReference.getId())
+                        .orElseThrow(() ->
+                                new ResourceNotFoundException(
+                                        "Offline wallet not found"));
+
+// 6. Verify wallet identity
+        if (!wallet.getId().equals(walletId)) {
+            throw new IllegalStateException("Authorization wallet mismatch");
+        }
 
         // 4. Lock and reload authorization
         OfflineAuthorization authorization =
@@ -261,20 +303,48 @@ public class OfflineAuthorizationService {
     public void expireAuthorization(String authorizationId) {
 
         // 1. Find authorization to identify its wallet
+
+// 1. Find authorization to identify its wallet
         OfflineAuthorization reference =
                 authorizationRepository.findByAuthorizationId(authorizationId)
                         .orElseThrow(() ->
                                 new ResourceNotFoundException(
                                         "Authorization not found"));
 
-        // 2. Lock wallet first
-        OfflineWallet wallet =
-                offlineWalletRepository.findByAccountIdWithLock(
-                                reference.getOfflineWallet()
-                                        .getAccount().getId())
+// 2. Identify the main account
+        OfflineWallet walletReference =
+                offlineWalletRepository.findById(
+                                reference.getOfflineWallet().getId())
                         .orElseThrow(() ->
                                 new ResourceNotFoundException(
                                         "Offline wallet not found"));
+
+        Account accountReference = walletReference.getAccount();
+
+        if (accountReference == null) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+// 3. Lock main account
+        List<Account> lockedAccounts =
+                accountRepository.findAccountsWithLock(
+                        List.of(accountReference.getId()));
+
+        if (lockedAccounts.isEmpty()) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+// 4. Lock offline wallet
+        OfflineWallet wallet =
+                offlineWalletRepository.findByAccountIdWithLock(
+                                accountReference.getId())
+                        .orElseThrow(() ->
+                                new ResourceNotFoundException(
+                                        "Offline wallet not found"));
+
+        if (!wallet.getId().equals(walletReference.getId())) {
+            throw new IllegalStateException("Authorization wallet mismatch");
+        }
 
         // 3. Lock and reload authorization
         OfflineAuthorization authorization =

@@ -23,66 +23,109 @@ public final class DeviceSignatureVerifier {
     private DeviceSignatureVerifier() {
     }
 
-
     public static boolean verify(
             String publicKeyJson,
             String signingPayload,
             String signatureBase64
     ) {
-
         try {
+            if (publicKeyJson == null
+                    || signingPayload == null
+                    || signatureBase64 == null) {
+                throw new IllegalArgumentException(
+                        "Public key, payload and signature are required."
+                );
+            }
+
             PublicKey publicKey = parsePublicKey(publicKeyJson);
 
-            String cleanSignature = signatureBase64
-                    .replaceAll("\\s+", "");
+            // Inspect the received signature before decoding.
+            System.out.println("========== SIGNATURE DIAGNOSTICS ==========");
+            System.out.println("SIGNATURE LENGTH: " + signatureBase64.length());
+            System.out.println("SIGNATURE VALUE: [" + signatureBase64 + "]");
+            System.out.println("SIGNATURE LAST CHARACTERS: "
+                    + signatureBase64.substring(
+                    Math.max(0, signatureBase64.length() - 8)
+            ));
 
+            for (int i = 0; i < signatureBase64.length(); i++) {
+                char c = signatureBase64.charAt(i);
+
+                boolean validCharacter =
+                        (c >= 'A' && c <= 'Z')
+                                || (c >= 'a' && c <= 'z')
+                                || (c >= '0' && c <= '9')
+                                || c == '+'
+                                || c == '/'
+                                || c == '=';
+
+                if (!validCharacter) {
+                    System.out.println(
+                            "INVALID CHARACTER AT INDEX " + i
+                                    + ": " + (int) c
+                    );
+                }
+            }
+
+            System.out.println("===========================================");
+
+            String cleanSignature = signatureBase64.trim();
+
+            if (cleanSignature.length() != 88) {
+                throw new IllegalArgumentException(
+                        "Expected 88 Base64 characters for a 64-byte "
+                                + "P-256 signature, received: "
+                                + cleanSignature.length()
+                );
+            }
 
             byte[] signatureBytes =
                     Base64.getDecoder().decode(cleanSignature);
 
             if (signatureBytes.length != 64) {
                 throw new IllegalArgumentException(
-                        "Invalid P-256 signature length"
+                        "Expected 64 signature bytes, received: "
+                                + signatureBytes.length
                 );
             }
 
-            // Browser Web Crypto produces a 64-byte P1363 signature.
-// Standard Java SHA256withECDSA expects DER encoding.
-
-            byte[] payloadBytes = signingPayload.getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8
-            );
-
-// Test 1: Raw P1363 format
-            Signature p1363Verifier = Signature.getInstance(
+            Signature verifier = Signature.getInstance(
                     "SHA256withECDSAinP1363Format"
             );
 
-            p1363Verifier.initVerify(publicKey);
-            p1363Verifier.update(payloadBytes);
+            verifier.initVerify(publicKey);
 
-            boolean p1363Valid = p1363Verifier.verify(signatureBytes);
-
-// Test 2: DER format
-            byte[] derSignature = convertP1363ToDer(signatureBytes);
-
-            Signature derVerifier = Signature.getInstance(
-                    "SHA256withECDSA"
+            verifier.update(
+                    signingPayload.getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8
+                    )
             );
 
-            derVerifier.initVerify(publicKey);
-            derVerifier.update(payloadBytes);
+            boolean valid = verifier.verify(signatureBytes);
 
-            boolean derValid = derVerifier.verify(derSignature);
+            System.out.println(
+                    "JAVA SIGNATURE VERIFICATION: " + valid
+            );
 
-            System.out.println("P1363 VERIFICATION: " + p1363Valid);
-            System.out.println("DER VERIFICATION: " + derValid);
-            System.out.println("PUBLIC KEY ALGORITHM: " + publicKey.getAlgorithm());
-            System.out.println("PUBLIC KEY FORMAT: " + publicKey.getFormat());
+            System.out.println(
+                    "SIGNATURE LENGTH: " + signatureBytes.length
+            );
 
-            return p1363Valid || derValid;
+            System.out.println(
+                    "PUBLIC KEY ALGORITHM: " + publicKey.getAlgorithm()
+            );
+
+            System.out.println(
+                    "PUBLIC KEY FORMAT: " + publicKey.getFormat()
+            );
+
+            return valid;
 
         } catch (Exception exception) {
+            System.err.println(
+                    "SIGNATURE VERIFICATION ERROR: "
+                            + exception.getMessage()
+            );
 
             exception.printStackTrace();
 
@@ -90,23 +133,22 @@ public final class DeviceSignatureVerifier {
         }
     }
 
-
     private static PublicKey parsePublicKey(String publicKeyJson)
             throws Exception {
 
         JsonNode jwk = JSON_MAPPER.readTree(publicKeyJson);
 
         if (!"EC".equals(jwk.path("kty").asString())) {
-            throw new IllegalArgumentException("Invalid key type");
+            throw new IllegalArgumentException("Invalid key type.");
         }
 
         if (!"P-256".equals(jwk.path("crv").asString())) {
-            throw new IllegalArgumentException("Invalid curve");
+            throw new IllegalArgumentException("Invalid curve.");
         }
 
         if (!jwk.path("d").isMissingNode()) {
             throw new IllegalArgumentException(
-                    "Private key material is not allowed"
+                    "Private key material is not allowed."
             );
         }
 
@@ -118,7 +160,7 @@ public final class DeviceSignatureVerifier {
 
         if (xBytes.length != 32 || yBytes.length != 32) {
             throw new IllegalArgumentException(
-                    "Invalid P-256 coordinates"
+                    "Invalid P-256 coordinates."
             );
         }
 
@@ -140,71 +182,5 @@ public final class DeviceSignatureVerifier {
 
         return KeyFactory.getInstance("EC")
                 .generatePublic(keySpec);
-    }
-
-    private static byte[] convertP1363ToDer(byte[] signature) {
-
-        if (signature.length != 64) {
-            throw new IllegalArgumentException(
-                    "Invalid P-256 signature length"
-            );
-        }
-
-        byte[] r = encodeDerInteger(
-                java.util.Arrays.copyOfRange(signature, 0, 32)
-        );
-
-        byte[] s = encodeDerInteger(
-                java.util.Arrays.copyOfRange(signature, 32, 64)
-        );
-
-        int sequenceLength = r.length + s.length;
-
-        byte[] der = new byte[sequenceLength + 2];
-
-        der[0] = 0x30;
-        der[1] = (byte) sequenceLength;
-
-        System.arraycopy(r, 0, der, 2, r.length);
-        System.arraycopy(s, 0, der, 2 + r.length, s.length);
-
-        return der;
-    }
-
-    private static byte[] encodeDerInteger(byte[] value) {
-
-        int firstNonZero = 0;
-
-        while (firstNonZero < value.length - 1
-                && value[firstNonZero] == 0) {
-            firstNonZero++;
-        }
-
-        byte[] integer = java.util.Arrays.copyOfRange(
-                value,
-                firstNonZero,
-                value.length
-        );
-
-        boolean needsPadding = (integer[0] & 0x80) != 0;
-
-        byte[] result = new byte[
-                2 + integer.length + (needsPadding ? 1 : 0)
-                ];
-
-        result[0] = 0x02;
-        result[1] = (byte) (
-                integer.length + (needsPadding ? 1 : 0)
-        );
-
-        System.arraycopy(
-                integer,
-                0,
-                result,
-                2 + (needsPadding ? 1 : 0),
-                integer.length
-        );
-
-        return result;
     }
 }

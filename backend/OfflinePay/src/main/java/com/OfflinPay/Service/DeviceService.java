@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.OfflinPay.Repository.AccountRepository;
 
 @Service
 public class DeviceService {
@@ -25,17 +26,19 @@ public class DeviceService {
     private final UserRepository userRepository;
     private final OfflineWalletRepository offlineWalletRepository;
     private final OfflineAuthorizationRepository authorizationRepository;
+    private final AccountRepository accountRepository;
 
     public DeviceService(
             DeviceRepository deviceRepository,
             UserRepository userRepository,
             OfflineWalletRepository offlineWalletRepository,
-            OfflineAuthorizationRepository authorizationRepository) {
+            OfflineAuthorizationRepository authorizationRepository, AccountRepository accountRepository) {
 
         this.deviceRepository = deviceRepository;
         this.userRepository = userRepository;
         this.offlineWalletRepository = offlineWalletRepository;
         this.authorizationRepository = authorizationRepository;
+        this.accountRepository = accountRepository;
     }
 
     @Transactional
@@ -87,12 +90,38 @@ public class DeviceService {
         }
 
         // 2. Lock device first
+
+// 2. Find the user's main account
+        Account account = user.getAccount();
+
+        if (account == null) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+// 3. Lock main account
+        List<Account> lockedAccounts =
+                accountRepository.findAccountsWithLock(
+                        List.of(account.getId()));
+
+        if (lockedAccounts.isEmpty()) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+        Account lockedAccount = lockedAccounts.get(0);
+
+// 4. Lock offline wallet
+        OfflineWallet wallet = offlineWalletRepository
+                .findByAccountIdWithLock(lockedAccount.getId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Offline wallet not found"));
+
+// 5. Lock device after account and wallet
         Device device = deviceRepository
                 .findByDeviceIdentifierWithLock(deviceIdentifier)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Device not found"));
 
-        // 3. Verify ownership
+// 6. Verify ownership
         if (!device.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException(
                     "You cannot revoke another user's device");
@@ -102,17 +131,6 @@ public class DeviceService {
             throw new IllegalStateException("Device is already revoked");
         }
 
-        // 4. Lock wallet
-        Account account = device.getUser().getAccount();
-
-        if (account == null) {
-            throw new ResourceNotFoundException("Main account not found");
-        }
-
-        OfflineWallet wallet = offlineWalletRepository
-                .findByAccountIdWithLock(account.getId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Offline wallet not found"));
 
         // 5. Find active authorizations for this device
         List<OfflineAuthorization> activeAuthorizations =
@@ -212,6 +230,23 @@ public class DeviceService {
         if (!device.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException(
                     "You cannot access another user's device");
+        }
+
+        return device;
+    }
+
+    @Transactional(readOnly = true)
+    public Device getActiveDevicePublicKey(String deviceIdentifier) {
+
+        Device device = deviceRepository
+                .findByDeviceIdentifier(deviceIdentifier)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Device not found"));
+
+        if (device.getStatus() != DeviceStatus.ACTIVE) {
+            throw new IllegalStateException(
+                    "Sender device is not active"
+            );
         }
 
         return device;

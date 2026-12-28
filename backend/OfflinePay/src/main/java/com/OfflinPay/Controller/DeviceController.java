@@ -2,6 +2,7 @@
 package com.OfflinPay.Controller;
 
 import com.OfflinPay.DTO.request.DeviceRegistrationRequestDTO;
+import com.OfflinPay.DTO.response.DevicePublicKeyResponseDTO;
 import com.OfflinPay.DTO.response.DeviceRegistrationResponseDTO;
 import com.OfflinPay.Entity.Device;
 import com.OfflinPay.Service.DeviceService;
@@ -84,6 +85,17 @@ public class DeviceController {
 
         return ResponseEntity.ok(
                 DeviceRegistrationResponseDTO.fromEntity(device)
+        );
+    }
+
+    @GetMapping("/{deviceIdentifier}/public-key")
+    public ResponseEntity<DevicePublicKeyResponseDTO> getDevicePublicKey(
+            @PathVariable String deviceIdentifier) {
+
+        Device device = deviceService.getActiveDevicePublicKey(deviceIdentifier);
+
+        return ResponseEntity.ok(
+                DevicePublicKeyResponseDTO.fromEntity(device)
         );
     }
 

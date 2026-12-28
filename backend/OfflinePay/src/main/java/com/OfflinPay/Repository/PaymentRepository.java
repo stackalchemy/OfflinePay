@@ -8,6 +8,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Query;
 
 public interface PaymentRepository extends JpaRepository<PaymentTransaction, Long> {
 
@@ -20,6 +24,16 @@ public interface PaymentRepository extends JpaRepository<PaymentTransaction, Lon
     );
 
     Optional<PaymentTransaction> findByIdempotencyKey(String idempotencyKey);
+
+    boolean existsByIdempotencyKey(String idempotencyKey);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+       SELECT p FROM PaymentTransaction p
+       WHERE p.idempotencyKey = :idempotencyKey
+       """)
+    Optional<PaymentTransaction> findByIdempotencyKeyWithLock(
+            @Param("idempotencyKey") String idempotencyKey);
 
 
 

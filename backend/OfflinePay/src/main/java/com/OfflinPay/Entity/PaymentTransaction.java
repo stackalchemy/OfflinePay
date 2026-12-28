@@ -52,6 +52,17 @@ public class PaymentTransaction {
     @Column(name = "idempotency_key", unique = true, length = 100)
     private String idempotencyKey;
 
+    @Column(name = "packet_fingerprint", unique = true, length = 64)
+    private String packetFingerprint;
+
+    public String getPacketFingerprint() {
+        return packetFingerprint;
+    }
+
+    public void setPacketFingerprint(String packetFingerprint) {
+        this.packetFingerprint = packetFingerprint;
+    }
+
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
