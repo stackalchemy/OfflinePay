@@ -40,12 +40,7 @@ public class OfflineWalletController {
                 offlineWalletService.createWallet(email);
 
         OfflineWalletResponseDTO response =
-                new OfflineWalletResponseDTO(
-                        wallet.getId(),
-                        wallet.getBalance(),
-                        wallet.getStatus(),
-                        wallet.getCreatedAt()
-                );
+                OfflineWalletResponseDTO.fromEntity(wallet);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
@@ -59,12 +54,7 @@ public class OfflineWalletController {
                 offlineWalletService.getWallet(jwt.getSubject());
 
         OfflineWalletResponseDTO response =
-                new OfflineWalletResponseDTO(
-                        wallet.getId(),
-                        wallet.getBalance(),
-                        wallet.getStatus(),
-                        wallet.getCreatedAt()
-                );
+                OfflineWalletResponseDTO.fromEntity(wallet);
 
         return ResponseEntity.ok(response);
     }

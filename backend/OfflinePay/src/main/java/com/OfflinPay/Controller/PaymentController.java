@@ -12,6 +12,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -52,6 +53,19 @@ public class PaymentController {
 
         return ResponseEntity.ok(
                 paymentService.getPaymentByReference(reference)
+        );
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<Page<TransactionHistoryResponseDTO>>
+    getMyTransactionHistory(
+            Authentication authentication,
+            @PageableDefault(size = 20, sort = "createdAt",
+                    direction = Sort.Direction.DESC) Pageable pageable) {
+
+        return ResponseEntity.ok(
+                paymentService.getMyTransactionHistory(
+                        authentication.getName(), pageable)
         );
     }
 

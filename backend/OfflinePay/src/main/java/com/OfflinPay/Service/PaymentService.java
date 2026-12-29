@@ -178,6 +178,22 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
+    public Page<TransactionHistoryResponseDTO> getMyTransactionHistory(
+            String email, Pageable pageable) {
+
+        Account account = accountRepository.findByUser_Email(email)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Account not found for authenticated user"));
+
+        Page<PaymentTransaction> transactions =
+                paymentRepository.findBySenderAccount_IdOrReceiverAccount_Id(
+                        account.getId(), account.getId(), pageable
+                );
+
+        return transactions.map(this::mapToHistoryDTO);
+    }
+
+    @Transactional(readOnly = true)
     public Page<TransactionHistoryResponseDTO> getAccountTransactionHistory(
             Long accountId, Pageable pageable) {
 
@@ -201,6 +217,8 @@ public class PaymentService {
 
         dto.setTransactionId(transaction.getId());
         dto.setTransactionReference(transaction.getTransactionReference());
+        dto.setPaymentId(transaction.getIdempotencyKey());
+        dto.setIdempotencyKey(transaction.getIdempotencyKey());
 
         dto.setSenderAccountId(transaction.getSenderAccount().getId());
         dto.setSenderAccountNumber(

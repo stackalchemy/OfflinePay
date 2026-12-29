@@ -9,6 +9,8 @@ public class TransactionHistoryResponseDTO {
 
     private Long transactionId;
     private String transactionReference;
+    private String paymentId;
+    private String idempotencyKey;
 
     private Long senderAccountId;
     private String senderAccountNumber;
@@ -37,6 +39,22 @@ public class TransactionHistoryResponseDTO {
 
     public void setTransactionReference(String transactionReference) {
         this.transactionReference = transactionReference;
+    }
+
+    public String getPaymentId() {
+        return paymentId;
+    }
+
+    public void setPaymentId(String paymentId) {
+        this.paymentId = paymentId;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public Long getSenderAccountId() {

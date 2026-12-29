@@ -1,27 +1,43 @@
-import { apiRequest } from "./api";
+import { apiClient, normalizeApiError } from './api';
+import { mockService } from './mockService';
 
-export async function loginUser(email, password) {
-    const response = await apiRequest("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({
-            email,
-            password,
-        }),
-    });
+/**
+ * Auth Service
+ *
+ * Real Spring Boot endpoint integrated:
+ *   POST /api/v1/users (UserCreateRequest -> UserCreateResponse 201 Created)
+ *
+ * Note: The inspected Spring Boot backend does not currently implement a /login
+ * or /me endpoint in SecurityConfig/Controllers, so login uses the clearly separated
+ * mockService while preserving real backend registration when reachable.
+ */
+export const authService = {
+  async registerUser({ fullName, email, phoneNumber, password }, { useMockOnly = false } = {}) {
+    const requestDto = {
+      fullName: fullName.trim(),
+      email: email.trim(),
+      phoneNumber: phoneNumber.trim(),
+      password,
+    };
 
-    if (!response?.accessToken) {
-        throw new Error("Access token not received from server.");
+    if (useMockOnly) {
+      const user = await mockService.registerUser(requestDto);
+      return { user, source: 'MOCK' };
     }
 
-    localStorage.setItem("accessToken", response.accessToken);
+    try {
+      const response = await apiClient.post('/api/v1/users', requestDto);
+      // Mirror non-sensitive profile metadata so user can immediately sign in via simulated login
+      mockService.registerLocalProfileMirror(response.data);
+      return { user: response.data, source: 'BACKEND' };
+    } catch (error) {
+      const normalized = normalizeApiError(error);
+      throw normalized;
+    }
+  },
 
-    return response;
-}
-
-export function logoutUser() {
-    localStorage.removeItem("accessToken");
-}
-
-export function isAuthenticated() {
-    return Boolean(localStorage.getItem("accessToken"));
-}
+  async loginUser({ identifier, password }) {
+    const result = await mockService.loginUser({ identifier, password });
+    return result;
+  },
+};

@@ -1,50 +1,58 @@
 $kind: http-request
 name: New Request
-url: http://localhost:8080/api/v1/payments
+url: http://localhost:8080/api/v1/offline-payments/sync
 method: POST
+headers:
+  Authorization: Bearer <Amit's JWT>
+  Content-Type: application/json
+  Idempotency-Key: amit-wallet-load-058
+body:
+  type: json
+  content: "{\r
+
+    \  \"packet\": {\r
+
+    \    \"packetVersion\": 1,\r
+
+    \    \"paymentId\": \"ORIGINAL_PAYMENT_ID\",\r
+
+    \    \"senderDeviceIdentifier\": \"ORIGINAL_DEVICE_ID\",\r
+
+    \    \"authorizationId\": \"ORIGINAL_AUTHORIZATION_ID\",\r
+
+    \    \"receiverAccountNumber\": \"AMIT_ACCOUNT_NUMBER\",\r
+
+    \    \"amount\": \"200.00\",\r
+
+    \    \"currency\": \"INR\",\r
+
+    \    \"createdAt\": 1798514373725,\r
+
+    \    \"expiresAt\": 1798514373725,\r
+
+    \    \"signature\": \"ORIGINAL_SIGNATURE\"\r
+
+    \  }\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: "{{json_web_token_055j}}"
 scripts:
   - type: afterResponse
     code: |-
-      const url = pm.environment.get("http://localhost:8080") + "/api/v1/payments";
-
       const requests = [
           {
-              senderAccountId: 1,
-              receiverAccountNumber: "418311999901",
-              amount: 500
+              senderAccountId: 2,
+              receiverAccountNumber: "809428108499",
+              amount: 2100
           },
           {
-              senderAccountId: 1,
+              senderAccountId: 2,
               receiverAccountNumber: "404641416590",
-              amount: 700
+              amount: 500
           }
       ];
-
-      const results = requests.map((payload, index) => {
-          return new Promise((resolve) => {
-              pm.sendRequest({
-                  url: url,
-                  method: "POST",
-                  header: {
-                      "Content-Type": "application/json"
-                  },
-                  body: {
-                      mode: "raw",
-                      raw: JSON.stringify(payload)
-                  }
-              }, (error, response) => {
-                  resolve({
-                      request: index + 1,
-                      error: error ? error.message : null,
-                      status: response ? response.code : null,
-                      body: response ? response.json() : null
-                  });
-              });
-          });
-      });
-
-      const responses = await Promise.all(results);
-
-      console.log("Concurrent payment results:", responses);
     language: text/javascript
 order: 3000

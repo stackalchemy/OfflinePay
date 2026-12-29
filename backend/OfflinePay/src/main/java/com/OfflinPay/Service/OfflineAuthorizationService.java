@@ -1,6 +1,7 @@
 
 package com.OfflinPay.Service;
 
+import com.OfflinPay.DTO.response.OfflineAuthorizationResponseDTO;
 import com.OfflinPay.Entity.*;
 import com.OfflinPay.Exception.ResourceNotFoundException;
 import com.OfflinPay.Repository.DeviceRepository;
@@ -12,7 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import com.OfflinPay.Repository.AccountRepository;
 import java.util.List;
 
@@ -24,6 +27,7 @@ public class OfflineAuthorizationService {
     private final OfflineAuthorizationRepository authorizationRepository;
     private final DeviceRepository deviceRepository;
     private final AccountRepository accountRepository;
+    private Clock clock = Clock.systemUTC();
 
     public OfflineAuthorizationService(
             UserRepository userRepository,
@@ -36,6 +40,43 @@ public class OfflineAuthorizationService {
         this.authorizationRepository = authorizationRepository;
         this.deviceRepository = deviceRepository;
         this.accountRepository = accountRepository;
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock != null ? clock : Clock.systemUTC();
+    }
+
+    private LocalDateTime utcNow() {
+        return LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
+    }
+
+    @Transactional(readOnly = true)
+    public List<OfflineAuthorizationResponseDTO> getAuthorizations(String email) {
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("User not found"));
+
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new IllegalStateException("User is not active");
+        }
+
+        Account account = user.getAccount();
+
+        if (account == null) {
+            throw new ResourceNotFoundException("Main account not found");
+        }
+
+        OfflineWallet wallet = offlineWalletRepository
+                .findByAccount_Id(account.getId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Offline wallet not found"));
+
+        return authorizationRepository
+                .findByOfflineWalletId(wallet.getId())
+                .stream()
+                .map(OfflineAuthorizationResponseDTO::fromEntity)
+                .toList();
     }
 
     @Transactional
@@ -54,9 +95,9 @@ public class OfflineAuthorizationService {
                     "Authorization amount must be positive and have at most two decimal places");
         }
 
-        // 2. Validate expiry
+        // 2. Validate expiry (UTC)
         if (expiresAt == null ||
-                !expiresAt.isAfter(LocalDateTime.now())) {
+                !expiresAt.isAfter(utcNow())) {
 
             throw new IllegalArgumentException(
                     "Authorization expiry must be in the future");
@@ -267,9 +308,9 @@ public class OfflineAuthorizationService {
                     "Only active authorizations can be revoked");
         }
 
-        // 8. Determine whether authorization has expired
+        // 8. Determine whether authorization has expired (UTC)
         boolean expired = !authorization.getExpiresAt()
-                .isAfter(LocalDateTime.now());
+                .isAfter(utcNow());
 
 // 9. Release only unused reserved amount
         BigDecimal remainingAmount = authorization.getRemainingAmount();
@@ -294,6 +335,11 @@ public class OfflineAuthorizationService {
         );
 
         offlineWalletRepository.save(wallet);
+
+        // Ensure associated device identifier is initialized before leaving transaction
+        if (authorization.getDevice() != null) {
+            authorization.getDevice().getDeviceIdentifier();
+        }
 
         return authorizationRepository.save(authorization);
 
@@ -360,8 +406,8 @@ public class OfflineAuthorizationService {
             return;
         }
 
-        // 5. Confirm expiry has actually occurred
-        if (authorization.getExpiresAt().isAfter(LocalDateTime.now())) {
+        // 5. Confirm expiry has actually occurred (UTC)
+        if (authorization.getExpiresAt().isAfter(utcNow())) {
             return;
         }
 

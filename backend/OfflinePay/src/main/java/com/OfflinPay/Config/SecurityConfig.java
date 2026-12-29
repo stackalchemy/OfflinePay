@@ -153,7 +153,7 @@ public class SecurityConfig {
         );
 
         configuration.setAllowedHeaders(
-                List.of("Authorization", "Content-Type")
+                List.of("Authorization", "Content-Type", "Idempotency-Key")
         );
 
         configuration.setAllowCredentials(false);

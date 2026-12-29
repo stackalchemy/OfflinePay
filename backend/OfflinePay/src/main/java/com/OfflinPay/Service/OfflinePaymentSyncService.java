@@ -171,9 +171,11 @@ public class OfflinePaymentSyncService {
                     "Sender account is not active");
         }
 
-        // 7. Check whether this payment was already settled.
+        // 7. Check whether this payment was already settled (locking read before device/wallet/auth
+        // status checks so retrying an already-settled packet succeeds even if the authorization
+        // later expired/exhausted or the sender device was later revoked).
         var existingPayment =
-                paymentRepository.findByIdempotencyKey(
+                paymentRepository.findByIdempotencyKeyWithLock(
                         packet.paymentId());
 
         if (existingPayment.isPresent()) {
@@ -255,9 +257,10 @@ public class OfflinePaymentSyncService {
                     "Authorization does not belong to sender wallet");
         }
 
-        // Recheck duplicate after acquiring wallet and authorization locks.
+        // Recheck duplicate with a locking read after acquiring wallet and authorization locks.
+        // Prevents MySQL REPEATABLE READ snapshot misses during concurrent first-time syncs.
         var duplicatePayment =
-                paymentRepository.findByIdempotencyKey(packet.paymentId());
+                paymentRepository.findByIdempotencyKeyWithLock(packet.paymentId());
 
         if (duplicatePayment.isPresent()) {
 

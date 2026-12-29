@@ -15,7 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import com.OfflinPay.Repository.AccountRepository;
 
@@ -55,8 +57,10 @@ public class DeviceService {
             throw new IllegalArgumentException("Public key is required");
         }
 
+        String normalizedPublicKey = publicKey.trim();
+
 // Validate ECDSA P-256 public key
-        PublicKeyValidator.validateEcdsaP256PublicKey(publicKey);
+        PublicKeyValidator.validateEcdsaP256PublicKey(normalizedPublicKey);
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() ->
@@ -66,12 +70,29 @@ public class DeviceService {
             throw new IllegalStateException("User is not active");
         }
 
+        // Prevent duplicate registration for the same user + public key.
+        // Note: Without a DB unique constraint on a fixed-length hash of public_key,
+        // concurrent requests can still race past this application-level check.
+        List<Device> existingDevices =
+                deviceRepository.findByUserIdAndPublicKey(user.getId(), normalizedPublicKey);
+
+        for (Device existing : existingDevices) {
+            if (existing.getStatus() == DeviceStatus.ACTIVE) {
+                return existing;
+            }
+        }
+
+        if (!existingDevices.isEmpty()) {
+            throw new IllegalStateException(
+                    "This device public key was previously revoked and cannot be re-registered");
+        }
+
         Device device = new Device();
 
         device.setDeviceIdentifier(UUID.randomUUID().toString());
         device.setDeviceName(deviceName.trim());
         device.setUser(user);
-        device.setPublicKey(publicKey);
+        device.setPublicKey(normalizedPublicKey);
         device.setStatus(DeviceStatus.ACTIVE);
 
         return deviceRepository.save(device);
@@ -89,39 +110,37 @@ public class DeviceService {
             throw new IllegalStateException("User is not active");
         }
 
-        // 2. Lock device first
-
-// 2. Find the user's main account
+        // 2. Find and lock the user's main account (if present) and optional offline wallet
+        // Lock order: Account -> OfflineWallet -> Device -> OfflineAuthorization
         Account account = user.getAccount();
+        OfflineWallet wallet = null;
 
-        if (account == null) {
-            throw new ResourceNotFoundException("Main account not found");
+        if (account != null) {
+            List<Account> lockedAccounts =
+                    accountRepository.findAccountsWithLock(
+                            List.of(account.getId()));
+
+            if (lockedAccounts.isEmpty()) {
+                throw new ResourceNotFoundException("Main account not found");
+            }
+
+            Account lockedAccount = lockedAccounts.get(0);
+
+            Optional<OfflineWallet> walletOpt =
+                    offlineWalletRepository.findByAccountIdWithLock(lockedAccount.getId());
+
+            if (walletOpt.isPresent()) {
+                wallet = walletOpt.get();
+            }
         }
 
-// 3. Lock main account
-        List<Account> lockedAccounts =
-                accountRepository.findAccountsWithLock(
-                        List.of(account.getId()));
-
-        if (lockedAccounts.isEmpty()) {
-            throw new ResourceNotFoundException("Main account not found");
-        }
-
-        Account lockedAccount = lockedAccounts.get(0);
-
-// 4. Lock offline wallet
-        OfflineWallet wallet = offlineWalletRepository
-                .findByAccountIdWithLock(lockedAccount.getId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Offline wallet not found"));
-
-// 5. Lock device after account and wallet
+        // 3. Lock device after account and wallet (if present)
         Device device = deviceRepository
                 .findByDeviceIdentifierWithLock(deviceIdentifier)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Device not found"));
 
-// 6. Verify ownership
+        // 4. Verify ownership
         if (!device.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException(
                     "You cannot revoke another user's device");
@@ -131,67 +150,66 @@ public class DeviceService {
             throw new IllegalStateException("Device is already revoked");
         }
 
+        // 5. If an offline wallet exists, revoke/expire active authorizations and release reserved funds
+        if (wallet != null) {
+            List<OfflineAuthorization> activeAuthorizations =
+                    authorizationRepository.findByDeviceIdAndStatus(
+                            device.getId(),
+                            OfflineAuthorizationStatus.ACTIVE
+                    );
 
-        // 5. Find active authorizations for this device
-        List<OfflineAuthorization> activeAuthorizations =
-                authorizationRepository.findByDeviceIdAndStatus(
-                        device.getId(),
-                        OfflineAuthorizationStatus.ACTIVE
-                );
+            for (OfflineAuthorization reference : activeAuthorizations) {
 
-        // 6. Lock and revoke each authorization
-        for (OfflineAuthorization reference : activeAuthorizations) {
+                OfflineAuthorization authorization =
+                        authorizationRepository
+                                .findByAuthorizationIdWithLock(
+                                        reference.getAuthorizationId())
+                                .orElseThrow(() ->
+                                        new ResourceNotFoundException(
+                                                "Authorization not found"));
 
-            OfflineAuthorization authorization =
-                    authorizationRepository
-                            .findByAuthorizationIdWithLock(
-                                    reference.getAuthorizationId())
-                            .orElseThrow(() ->
-                                    new ResourceNotFoundException(
-                                            "Authorization not found"));
+                // Recheck status after obtaining lock
+                if (authorization.getStatus()
+                        != OfflineAuthorizationStatus.ACTIVE) {
+                    continue;
+                }
 
-            // Recheck status after obtaining lock
-            if (authorization.getStatus()
-                    != OfflineAuthorizationStatus.ACTIVE) {
-                continue;
+                BigDecimal remainingAmount =
+                        authorization.getRemainingAmount();
+
+                if (remainingAmount == null ||
+                        remainingAmount.compareTo(BigDecimal.ZERO) < 0 ||
+                        wallet.getReservedBalance().compareTo(remainingAmount) < 0) {
+
+                    throw new IllegalStateException(
+                            "Invalid reserved balance state");
+                }
+
+                // Release unused reserved amount
+                wallet.setReservedBalance(
+                        wallet.getReservedBalance().subtract(remainingAmount));
+
+                // Set status according to expiry time (UTC)
+                if (!authorization.getExpiresAt()
+                        .isAfter(LocalDateTime.now(ZoneOffset.UTC))) {
+
+                    authorization.setStatus(
+                            OfflineAuthorizationStatus.EXPIRED);
+
+                } else {
+
+                    authorization.setStatus(
+                            OfflineAuthorizationStatus.REVOKED);
+                }
+
+                authorizationRepository.save(authorization);
             }
 
-            BigDecimal remainingAmount =
-                    authorization.getRemainingAmount();
-
-            if (remainingAmount == null ||
-                    remainingAmount.compareTo(BigDecimal.ZERO) < 0 ||
-                    wallet.getReservedBalance().compareTo(remainingAmount) < 0) {
-
-                throw new IllegalStateException(
-                        "Invalid reserved balance state");
-            }
-
-            // Release unused reserved amount
-            wallet.setReservedBalance(
-                    wallet.getReservedBalance().subtract(remainingAmount));
-
-            // Revoke authorization
-            // Set status according to expiry time
-            if (!authorization.getExpiresAt()
-                    .isAfter(LocalDateTime.now())) {
-
-                authorization.setStatus(
-                        OfflineAuthorizationStatus.EXPIRED);
-
-            } else {
-
-                authorization.setStatus(
-                        OfflineAuthorizationStatus.REVOKED);
-            }
-
-            authorizationRepository.save(authorization);
+            offlineWalletRepository.save(wallet);
         }
 
-        // 7. Revoke device
+        // 6. Revoke device
         device.setStatus(DeviceStatus.REVOKED);
-
-        offlineWalletRepository.save(wallet);
 
         return deviceRepository.save(device);
     }

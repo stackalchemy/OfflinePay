@@ -79,6 +79,13 @@ public class AccountService {
               return mapToDTO(account);
     }
 
+    //Retrieve authenticated user's account by email
+    public AccountCreateResponseDTO getAccountByUserEmail(String email){
+        Account account = accountRepository.findByUser_Email(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found for authenticated user"));
+        return mapToDTO(account);
+    }
+
     //Block an account
     @Transactional
     public AccountCreateResponseDTO blockAccount(Long accountId) {

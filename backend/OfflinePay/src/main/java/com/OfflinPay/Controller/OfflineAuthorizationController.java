@@ -13,6 +13,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/offline-authorizations")
 public class OfflineAuthorizationController {
@@ -24,6 +26,18 @@ public class OfflineAuthorizationController {
         this.authorizationService = authorizationService;
     }
 
+
+    @GetMapping
+    public ResponseEntity<List<OfflineAuthorizationResponseDTO>>
+    getAuthorizations(Authentication authentication) {
+
+        List<OfflineAuthorizationResponseDTO> authorizations =
+                authorizationService.getAuthorizations(
+                        authentication.getName()
+                );
+
+        return ResponseEntity.ok(authorizations);
+    }
 
     @PostMapping
     public ResponseEntity<OfflineAuthorizationResponseDTO>

@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 @Component
@@ -32,7 +33,7 @@ public class OfflineAuthorizationScheduler {
                 authorizationRepository
                         .findByStatusAndExpiresAtLessThanEqual(
                                 OfflineAuthorizationStatus.ACTIVE,
-                                LocalDateTime.now()
+                                LocalDateTime.now(ZoneOffset.UTC)
                         );
 
         for (OfflineAuthorization authorization : expiredAuthorizations) {

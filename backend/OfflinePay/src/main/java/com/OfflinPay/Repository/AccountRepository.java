@@ -21,6 +21,9 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     // retreive account by account number
     Optional<Account> findByAccountNumber(String accountNumber);
 
+    // retrieve account by user email
+    Optional<Account> findByUser_Email(String email);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM Account a WHERE a.id IN :ids ORDER BY a.id")
     List<Account> findAccountsWithLock(@Param("ids") List<Long> accountIds);

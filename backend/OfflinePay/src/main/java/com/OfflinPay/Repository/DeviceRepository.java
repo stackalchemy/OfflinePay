@@ -34,4 +34,6 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
 
     Optional<Device> findByDeviceIdentifier(String deviceIdentifier);
 
+    List<Device> findByUserIdAndPublicKey(Long userId, String publicKey);
+
 }
