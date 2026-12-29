@@ -8,8 +8,10 @@ import com.OfflinPay.Exception.ResourceNotFoundException;
 import com.OfflinPay.Repository.AccountRepository;
 import com.OfflinPay.Repository.LedgerRepository;
 import com.OfflinPay.Repository.PaymentRepository;
+import com.OfflinPay.Repository.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 
@@ -24,17 +26,24 @@ public class PaymentService {
     private PaymentRepository paymentRepository;
     private AccountRepository accountRepository;
     private final LedgerRepository ledgerRepository;
+    private final UserRepository userRepository;
 
     public PaymentService(PaymentRepository paymentRepository,
-                          AccountRepository accountRepository,LedgerRepository ledgerRepository) {
+                          AccountRepository accountRepository,
+                          LedgerRepository ledgerRepository,
+                          UserRepository userRepository) {
         this.accountRepository = accountRepository;
         this.paymentRepository = paymentRepository;
         this.ledgerRepository=ledgerRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional(rollbackFor = Exception.class)
     //sending the payment
-    public PaymentResponseDTO initiatePayment(PaymentRequestDTO paymentRequestDTO,String idempotencyKey) {
+    public PaymentResponseDTO initiatePayment(
+            PaymentRequestDTO paymentRequestDTO,
+            String idempotencyKey,
+            String callerEmail) {
 
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("Idempotency key is required");
@@ -63,7 +72,12 @@ public class PaymentService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Receiver account not found"));
 
-
+        User caller = loadActiveCaller(callerEmail);
+        if (lockedSenderAccount.getUser() == null
+                || !lockedSenderAccount.getUser().getId().equals(caller.getId())) {
+            throw new AccessDeniedException(
+                    "Sender account does not belong to the authenticated user");
+        }
 
         Optional<PaymentTransaction> existingPayment =
                 paymentRepository.findByIdempotencyKey(idempotencyKey);
@@ -156,23 +170,23 @@ public class PaymentService {
 
 
     @Transactional(readOnly=true)
-    public PaymentResponseDTO getPaymentById(Long transactionId) {
-
+    public PaymentResponseDTO getPaymentById(Long transactionId, String callerEmail) {
+        User caller = loadActiveCaller(callerEmail);
         PaymentTransaction transaction = paymentRepository.findById(transactionId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Payment transaction not found"));
-
+        requireParticipantOrAdmin(caller, transaction);
         return mapToDTO(transaction);
     }
 
     @Transactional(readOnly = true)
-    public PaymentResponseDTO getPaymentByReference(String reference) {
-
+    public PaymentResponseDTO getPaymentByReference(String reference, String callerEmail) {
+        User caller = loadActiveCaller(callerEmail);
         PaymentTransaction transaction =
                 paymentRepository.findByTransactionReference(reference)
                         .orElseThrow(() ->
                                 new ResourceNotFoundException("Payment transaction not found"));
-
+        requireParticipantOrAdmin(caller, transaction);
         return mapToDTO(transaction);
 
     }
@@ -195,10 +209,14 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public Page<TransactionHistoryResponseDTO> getAccountTransactionHistory(
-            Long accountId, Pageable pageable) {
+            Long accountId, Pageable pageable, String callerEmail) {
+        User caller = loadActiveCaller(callerEmail);
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
 
-        if (!accountRepository.existsById(accountId)) {
-            throw new ResourceNotFoundException("Account not found");
+        if (caller.getRole() != UserRole.ADMIN
+                && (account.getUser() == null || !account.getUser().getId().equals(caller.getId()))) {
+            throw new AccessDeniedException("You cannot access another user's transaction history");
         }
 
         Page<PaymentTransaction> transactions =
@@ -207,6 +225,30 @@ public class PaymentService {
                 );
 
         return transactions.map(this::mapToHistoryDTO);
+    }
+
+    private User loadActiveCaller(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found"));
+        if (caller.getStatus() != UserStatus.ACTIVE) {
+            throw new AccessDeniedException("Authenticated user is not active");
+        }
+        return caller;
+    }
+
+    private void requireParticipantOrAdmin(User caller, PaymentTransaction transaction) {
+        if (caller.getRole() == UserRole.ADMIN) {
+            return;
+        }
+        boolean isSender = transaction.getSenderAccount() != null
+                && transaction.getSenderAccount().getUser() != null
+                && transaction.getSenderAccount().getUser().getId().equals(caller.getId());
+        boolean isReceiver = transaction.getReceiverAccount() != null
+                && transaction.getReceiverAccount().getUser() != null
+                && transaction.getReceiverAccount().getUser().getId().equals(caller.getId());
+        if (!isSender && !isReceiver) {
+            throw new AccessDeniedException("You cannot access another user's payment transaction");
+        }
     }
 
     private TransactionHistoryResponseDTO mapToHistoryDTO(

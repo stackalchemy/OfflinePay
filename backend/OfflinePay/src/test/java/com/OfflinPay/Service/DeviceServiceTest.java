@@ -6,8 +6,10 @@ import com.OfflinPay.Repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -226,5 +228,133 @@ class DeviceServiceTest {
 
         assertTrue(ex.getMessage().contains("revoked"));
         verify(deviceRepository, never()).save(any());
+    }
+
+    @Test
+    void revokeDeviceAsAdmin_locksOwnerResourcesInOrder_releasesReserve_supportsInactiveOwner() {
+        User admin = new User();
+        admin.setId(99L);
+        admin.setEmail("admin@example.com");
+        admin.setRole(UserRole.ADMIN);
+        admin.setStatus(UserStatus.ACTIVE);
+        Account adminAccount = new Account();
+        adminAccount.setId(999L);
+        admin.setAccount(adminAccount);
+
+        User owner = new User();
+        owner.setId(5L);
+        owner.setEmail("deactivated@example.com");
+        owner.setRole(UserRole.USER);
+        owner.setStatus(UserStatus.DEACTIVATED);
+        Account ownerAccount = new Account();
+        ownerAccount.setId(50L);
+        owner.setAccount(ownerAccount);
+
+        OfflineWallet ownerWallet = new OfflineWallet();
+        ownerWallet.setId(500L);
+        ownerWallet.setAccount(ownerAccount);
+        ownerWallet.setBalance(new BigDecimal("1000.00"));
+        ownerWallet.setReservedBalance(new BigDecimal("300.00"));
+
+        Device device = new Device();
+        device.setId(77L);
+        device.setDeviceIdentifier("dev-owner-1");
+        device.setDeviceName("Old Phone");
+        device.setUser(owner);
+        device.setStatus(DeviceStatus.ACTIVE);
+
+        OfflineAuthorization activeAuth = new OfflineAuthorization();
+        activeAuth.setAuthorizationId("auth-owner-1");
+        activeAuth.setDevice(device);
+        activeAuth.setOfflineWallet(ownerWallet);
+        activeAuth.setAuthorizedAmount(new BigDecimal("300.00"));
+        activeAuth.setRemainingAmount(new BigDecimal("200.00"));
+        activeAuth.setStatus(OfflineAuthorizationStatus.ACTIVE);
+        activeAuth.setExpiresAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(5));
+
+        when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(admin));
+        when(deviceRepository.findByDeviceIdentifier("dev-owner-1")).thenReturn(Optional.of(device));
+        when(accountRepository.findAccountsWithLock(List.of(50L))).thenReturn(List.of(ownerAccount));
+        when(offlineWalletRepository.findByAccountIdWithLock(50L)).thenReturn(Optional.of(ownerWallet));
+        when(deviceRepository.findByDeviceIdentifierWithLock("dev-owner-1")).thenReturn(Optional.of(device));
+        when(authorizationRepository.findByDeviceIdAndStatus(77L, OfflineAuthorizationStatus.ACTIVE))
+                .thenReturn(List.of(activeAuth));
+        when(authorizationRepository.findByAuthorizationIdWithLock("auth-owner-1"))
+                .thenReturn(Optional.of(activeAuth));
+        when(deviceRepository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Device revoked = deviceService.revokeDeviceAsAdmin("admin@example.com", "dev-owner-1");
+
+        assertEquals(DeviceStatus.REVOKED, revoked.getStatus());
+        assertEquals(OfflineAuthorizationStatus.REVOKED, activeAuth.getStatus());
+        assertEquals(0, new BigDecimal("100.00").compareTo(ownerWallet.getReservedBalance()));
+
+        InOrder inOrder = inOrder(accountRepository, offlineWalletRepository, deviceRepository, authorizationRepository);
+        inOrder.verify(accountRepository).findAccountsWithLock(List.of(50L));
+        inOrder.verify(offlineWalletRepository).findByAccountIdWithLock(50L);
+        inOrder.verify(deviceRepository).findByDeviceIdentifierWithLock("dev-owner-1");
+        inOrder.verify(authorizationRepository).findByAuthorizationIdWithLock("auth-owner-1");
+        verify(accountRepository, never()).findAccountsWithLock(List.of(999L));
+    }
+
+    @Test
+    void revokeDeviceAsAdmin_nonAdminRejected() {
+        User regular = new User();
+        regular.setId(1L);
+        regular.setEmail("user@example.com");
+        regular.setRole(UserRole.USER);
+        regular.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(regular));
+
+        assertThrows(AccessDeniedException.class,
+                () -> deviceService.revokeDeviceAsAdmin("user@example.com", "dev-1"));
+        verify(deviceRepository, never()).save(any());
+    }
+
+    @Test
+    void revokeDeviceAsAdmin_invalidReservedBalance_throwsForRollback() {
+        User admin = new User();
+        admin.setId(99L);
+        admin.setEmail("admin@example.com");
+        admin.setRole(UserRole.ADMIN);
+        admin.setStatus(UserStatus.ACTIVE);
+
+        User owner = new User();
+        owner.setId(5L);
+        Account ownerAccount = new Account();
+        ownerAccount.setId(50L);
+        owner.setAccount(ownerAccount);
+
+        OfflineWallet ownerWallet = new OfflineWallet();
+        ownerWallet.setAccount(ownerAccount);
+        ownerWallet.setReservedBalance(new BigDecimal("50.00")); // less than remainingAmount
+
+        Device device = new Device();
+        device.setId(77L);
+        device.setDeviceIdentifier("dev-bad");
+        device.setUser(owner);
+        device.setStatus(DeviceStatus.ACTIVE);
+
+        OfflineAuthorization activeAuth = new OfflineAuthorization();
+        activeAuth.setAuthorizationId("auth-bad");
+        activeAuth.setDevice(device);
+        activeAuth.setRemainingAmount(new BigDecimal("200.00"));
+        activeAuth.setStatus(OfflineAuthorizationStatus.ACTIVE);
+        activeAuth.setExpiresAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(5));
+
+        when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(admin));
+        when(deviceRepository.findByDeviceIdentifier("dev-bad")).thenReturn(Optional.of(device));
+        when(accountRepository.findAccountsWithLock(List.of(50L))).thenReturn(List.of(ownerAccount));
+        when(offlineWalletRepository.findByAccountIdWithLock(50L)).thenReturn(Optional.of(ownerWallet));
+        when(deviceRepository.findByDeviceIdentifierWithLock("dev-bad")).thenReturn(Optional.of(device));
+        when(authorizationRepository.findByDeviceIdAndStatus(77L, OfflineAuthorizationStatus.ACTIVE))
+                .thenReturn(List.of(activeAuth));
+        when(authorizationRepository.findByAuthorizationIdWithLock("auth-bad"))
+                .thenReturn(Optional.of(activeAuth));
+
+        assertThrows(IllegalStateException.class,
+                () -> deviceService.revokeDeviceAsAdmin("admin@example.com", "dev-bad"));
+        verify(deviceRepository, never()).save(any());
+        verify(offlineWalletRepository, never()).save(any());
     }
 }

@@ -30,29 +30,35 @@ public class PaymentController {
     public ResponseEntity<PaymentResponseDTO>paymentsTransfering
             (@Valid
              @RequestBody PaymentRequestDTO paymentRequestDTO,
-             @RequestHeader("Idempotency-Key") String idempotencyKey)
+             @RequestHeader("Idempotency-Key") String idempotencyKey,
+             Authentication authentication)
     {
 
-        PaymentResponseDTO paymentResponseDTO=paymentService.initiatePayment(paymentRequestDTO,idempotencyKey);
+        PaymentResponseDTO paymentResponseDTO=paymentService.initiatePayment(
+                paymentRequestDTO,
+                idempotencyKey,
+                authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(paymentResponseDTO);
     }
 
 
     @GetMapping("/{transactionId}")
     public ResponseEntity<PaymentResponseDTO> getPaymentById(
-            @PathVariable Long transactionId) {
+            @PathVariable Long transactionId,
+            Authentication authentication) {
 
         return ResponseEntity.ok(
-                paymentService.getPaymentById(transactionId)
+                paymentService.getPaymentById(transactionId, authentication.getName())
         );
     }
 
     @GetMapping("/reference/{reference}")
     public ResponseEntity<PaymentResponseDTO> getPaymentByReference(
-            @PathVariable String reference) {
+            @PathVariable String reference,
+            Authentication authentication) {
 
         return ResponseEntity.ok(
-                paymentService.getPaymentByReference(reference)
+                paymentService.getPaymentByReference(reference, authentication.getName())
         );
     }
 
@@ -74,10 +80,14 @@ public class PaymentController {
     getAccountTransactionHistory(
             @PathVariable Long accountId,
             @PageableDefault(size = 10, sort = "createdAt",
-                    direction = Sort.Direction.DESC) Pageable pageable) {
+                    direction = Sort.Direction.DESC) Pageable pageable,
+            Authentication authentication) {
 
         return ResponseEntity.ok(
-                paymentService.getAccountTransactionHistory(accountId, pageable)
+                paymentService.getAccountTransactionHistory(
+                        accountId,
+                        pageable,
+                        authentication.getName())
         );
     }
 

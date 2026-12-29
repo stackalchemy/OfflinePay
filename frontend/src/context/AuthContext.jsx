@@ -88,14 +88,22 @@ export function AuthProvider({ children }) {
       const accessToken = response.accessToken;
       const claims = parseJwtClaims(accessToken);
 
-      const rawRoles = response.roles || response.role || claims?.roles || claims?.role || 'USER';
-      const normalizedRole = Array.isArray(rawRoles)
-        ? rawRoles.some((r) => String(r).toUpperCase().includes('ADMIN'))
-          ? 'ADMIN'
-          : 'USER'
-        : String(rawRoles).toUpperCase().includes('ADMIN')
-          ? 'ADMIN'
-          : 'USER';
+      const rawRoles =
+        claims?.authorities ??
+        claims?.roles ??
+        claims?.role ??
+        response.roles ??
+        response.role ??
+        'USER';
+
+      const roleList = Array.isArray(rawRoles) ? rawRoles : [rawRoles];
+
+      const normalizedRole = roleList.some((r) => {
+        const value = String(r).toUpperCase();
+        return value === 'ROLE_ADMIN' || value === 'ADMIN';
+      })
+        ? 'ADMIN'
+        : 'USER';
 
       const profile = {
         id: response.userId || response.id || claims?.userId || claims?.sub || 'BACKEND-USER',

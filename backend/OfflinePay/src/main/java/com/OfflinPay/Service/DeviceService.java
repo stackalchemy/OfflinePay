@@ -150,7 +150,83 @@ public class DeviceService {
             throw new IllegalStateException("Device is already revoked");
         }
 
-        // 5. If an offline wallet exists, revoke/expire active authorizations and release reserved funds
+        // 5. Revoke/expire active authorizations, release unused reserved funds, and revoke device
+        return revokeLockedDeviceAndAuthorizations(device, wallet);
+    }
+
+    @Transactional
+    public Device revokeDeviceAsAdmin(String adminEmail, String deviceIdentifier) {
+
+        // 1. Validate active ADMIN caller
+        User admin = userRepository.findByEmail(adminEmail)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Authenticated user not found"));
+
+        if (admin.getStatus() != UserStatus.ACTIVE) {
+            throw new AccessDeniedException("Authenticated user is not active");
+        }
+
+        if (admin.getRole() != UserRole.ADMIN) {
+            throw new AccessDeniedException("Only administrators can revoke another user's device");
+        }
+
+        // 2. Preliminary unlocked lookup to identify the device owner and owner's account/wallet
+        Device reference = deviceRepository
+                .findByDeviceIdentifier(deviceIdentifier)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Device not found"));
+
+        User owner = reference.getUser();
+        if (owner == null || owner.getId() == null) {
+            throw new IllegalStateException("Device owner information is missing");
+        }
+        Long ownerId = owner.getId();
+        Account ownerAccount = owner.getAccount();
+
+        // 3. Lock owner's resources in canonical order:
+        //    Owner Account -> Owner OfflineWallet -> Device -> OfflineAuthorization
+        //    (Supports inactive owners — intentionally does not require owner.status == ACTIVE.)
+        OfflineWallet wallet = null;
+
+        if (ownerAccount != null) {
+            List<Account> lockedAccounts =
+                    accountRepository.findAccountsWithLock(
+                            List.of(ownerAccount.getId()));
+
+            if (lockedAccounts.isEmpty()) {
+                throw new ResourceNotFoundException("Owner main account not found");
+            }
+
+            Account lockedAccount = lockedAccounts.get(0);
+
+            Optional<OfflineWallet> walletOpt =
+                    offlineWalletRepository.findByAccountIdWithLock(lockedAccount.getId());
+
+            if (walletOpt.isPresent()) {
+                wallet = walletOpt.get();
+            }
+        }
+
+        // 4. Lock device after owner account and wallet (if present)
+        Device device = deviceRepository
+                .findByDeviceIdentifierWithLock(deviceIdentifier)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Device not found"));
+
+        // 5. Revalidate ownership and status after acquiring locks
+        if (device.getUser() == null || !device.getUser().getId().equals(ownerId)) {
+            throw new IllegalStateException("Device ownership changed during revocation");
+        }
+
+        if (device.getStatus() == DeviceStatus.REVOKED) {
+            throw new IllegalStateException("Device is already revoked");
+        }
+
+        // 6. Revoke/expire active authorizations, release unused reserved funds, and revoke device
+        return revokeLockedDeviceAndAuthorizations(device, wallet);
+    }
+
+    private Device revokeLockedDeviceAndAuthorizations(Device device, OfflineWallet wallet) {
         if (wallet != null) {
             List<OfflineAuthorization> activeAuthorizations =
                     authorizationRepository.findByDeviceIdAndStatus(
@@ -208,7 +284,6 @@ public class DeviceService {
             offlineWalletRepository.save(wallet);
         }
 
-        // 6. Revoke device
         device.setStatus(DeviceStatus.REVOKED);
 
         return deviceRepository.save(device);

@@ -1,0 +1,50 @@
+flowchart LR
+    subgraph Sender["Sender Browser (React 19 + Vite 6)"]
+        SUI["Payments / Wallet / Authz / Devices UI"]
+        SAUTH["AuthContext & WalletContext"]
+        SWC["Web Crypto API (ECDSA P-256)"]
+        SIDB["IndexedDB (OfflinePayDB v4)"]
+        SQR["QR Code Generator (qrcode)"]
+        SSW["Service Worker (public/sw.js)"]
+        SUI --> SAUTH
+        SUI --> SWC
+        SWC --> SIDB
+        SWC --> SQR
+        SSW -. "App-Shell Cache (Prod)" .-> SUI
+    end
+
+    subgraph Receiver["Receiver Browser (React 19 + Vite 6)"]
+        RUI["Payments / Transactions UI"]
+        RQR["QR Scanner / Image Decode (html5-qrcode)"]
+        RWC["Web Crypto Verifier"]
+        RIDB["IndexedDB (Pending Packets & Cached Keys)"]
+        RSYNC["Manual Sync Service (syncService.js)"]
+        RUI --> RQR
+        RQR --> RWC
+        RWC --> RIDB
+        RIDB --> RSYNC
+    end
+
+    subgraph Backend["Spring Boot 4.2.0 Backend (Port 8080)"]
+        RL["InMemoryRateLimitFilter (Login 5/m, Payments 10/m)"]
+        SEC["Spring Security + RS256 OAuth2 Resource Server"]
+        CTRL["9 REST Controllers (/api/v1/**)"]
+        SVC["12 Services (Domain, Sync, Admin, Audit)"]
+        SCHED["OfflineAuthorizationScheduler (fixedDelay 60s)"]
+        REPO["8 Spring Data JPA Repositories"]
+        EXC["GlobalExceptionHandler (@RestControllerAdvice)"]
+        RL --> SEC --> CTRL --> SVC --> REPO
+        SCHED --> SVC
+        CTRL -.-> EXC
+    end
+
+    DB[("MySQL 8.x (offlinepay)")]
+    KEYS[("External RSA Keys (~/.offlinepay/keys/*.b64)")]
+    LOGS[("SLF4J Audit Logs (Console / App Log)")]
+
+    SQR -. "Offline QR Packet (No Internet Required)" .-> RQR
+    SAUTH -- "HTTP/HTTPS + Bearer RS256 JWT" --> RL
+    RSYNC -- "POST /api/v1/offline-payments/sync" --> RL
+    REPO --> DB
+    SEC -. "Load PKCS8 / X509" .-> KEYS
+    SVC -. "LOGIN / ADMIN_ACTION / RATE_LIMIT" .-> LOGS

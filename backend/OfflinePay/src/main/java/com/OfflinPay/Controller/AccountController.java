@@ -26,8 +26,11 @@ public class AccountController {
 
     @PostMapping
     public ResponseEntity<AccountCreateResponseDTO> createAccount(
-                                                @RequestBody AccountCreateRequestDTO accountCreateRequestDTO){
-        AccountCreateResponseDTO response=accountService.createAccount(accountCreateRequestDTO);
+                                                @RequestBody AccountCreateRequestDTO accountCreateRequestDTO,
+                                                Authentication authentication){
+        AccountCreateResponseDTO response=accountService.createAccount(
+                accountCreateRequestDTO,
+                authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -38,44 +41,64 @@ public class AccountController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<AccountCreateResponseDTO>getAccountById(@PathVariable Long id){
-        AccountCreateResponseDTO response=accountService.getAccountByID(id);
+    public ResponseEntity<AccountCreateResponseDTO>getAccountById(
+            @PathVariable Long id,
+            Authentication authentication){
+        AccountCreateResponseDTO response=accountService.getAccountByID(id, authentication.getName());
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/number/{accountNumber}")
-    public ResponseEntity<AccountCreateResponseDTO> getAccountByAccountNumber(@PathVariable String accountNumber){
-       AccountCreateResponseDTO responseDTO= accountService.getAccountByAccountNumber(accountNumber);
+    public ResponseEntity<AccountCreateResponseDTO> getAccountByAccountNumber(
+            @PathVariable String accountNumber,
+            Authentication authentication){
+       AccountCreateResponseDTO responseDTO= accountService.getAccountByAccountNumber(
+               accountNumber,
+               authentication.getName());
       return ResponseEntity.ok(responseDTO);
     }
 
     @PatchMapping("/{accountId}/block")
-    public ResponseEntity<AccountCreateResponseDTO>blockAccount(@PathVariable Long accountId){
-        AccountCreateResponseDTO responseDTO=accountService.blockAccount(accountId);
+    public ResponseEntity<AccountCreateResponseDTO>blockAccount(
+            @PathVariable Long accountId,
+            Authentication authentication){
+        AccountCreateResponseDTO responseDTO=accountService.blockAccount(accountId, authentication.getName());
         return ResponseEntity.ok(responseDTO);
     }
 
     @PatchMapping("/{accountId}/unblock")
-    public ResponseEntity<AccountCreateResponseDTO>unblockAccount(@PathVariable Long accountId){
-        AccountCreateResponseDTO responseDTO=accountService.unblockAccount(accountId);
+    public ResponseEntity<AccountCreateResponseDTO>unblockAccount(
+            @PathVariable Long accountId,
+            Authentication authentication){
+        AccountCreateResponseDTO responseDTO=accountService.unblockAccount(accountId, authentication.getName());
         return ResponseEntity.ok(responseDTO);
     }
 
     @PatchMapping("/{accountId}/close")
-    public ResponseEntity<AccountCreateResponseDTO>closeAccount(@PathVariable Long accountId){
-        AccountCreateResponseDTO responseDTO=accountService.closeAccount(accountId);
+    public ResponseEntity<AccountCreateResponseDTO>closeAccount(
+            @PathVariable Long accountId,
+            Authentication authentication){
+        AccountCreateResponseDTO responseDTO=accountService.closeAccount(accountId, authentication.getName());
         return ResponseEntity.ok(responseDTO);
     }
 
     @PostMapping("/fund")
-    public ResponseEntity<AccountCreateResponseDTO>fundAccount(@Valid @RequestBody FundingRequestDTO fundingRequestDTO){
-        AccountCreateResponseDTO fundingRequestDTO1=accountService.fundAccount(fundingRequestDTO);
+    public ResponseEntity<AccountCreateResponseDTO>fundAccount(
+            @Valid @RequestBody FundingRequestDTO fundingRequestDTO,
+            Authentication authentication){
+        AccountCreateResponseDTO fundingRequestDTO1=accountService.fundAccount(
+                fundingRequestDTO,
+                authentication.getName());
         return ResponseEntity.ok(fundingRequestDTO1);
     }
 
     @GetMapping("/{accountId}/balance")
-    public ResponseEntity<AccountBalanceResponseDTO> getAccountBalance(@PathVariable Long accountId){
-        AccountBalanceResponseDTO responseDTO= accountService.getAccountBalance(accountId);
+    public ResponseEntity<AccountBalanceResponseDTO> getAccountBalance(
+            @PathVariable Long accountId,
+            Authentication authentication){
+        AccountBalanceResponseDTO responseDTO= accountService.getAccountBalance(
+                accountId,
+                authentication.getName());
         return ResponseEntity.ok(responseDTO);
     }
 

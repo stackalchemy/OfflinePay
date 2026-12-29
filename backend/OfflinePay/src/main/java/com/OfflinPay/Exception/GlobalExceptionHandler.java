@@ -1,6 +1,7 @@
 package com.OfflinPay.Exception;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import com.OfflinPay.DTO.exceptionResponse.ErrorResponseDTO;
 import com.OfflinPay.DTO.exceptionResponse.ValidationExceptionResponseDTO;
@@ -81,6 +82,22 @@ public class GlobalExceptionHandler {
                        .body(exceptionforDuplicate);
     }
 
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponseDTO> handleAccessDeniedException(
+            AccessDeniedException ex,
+            HttpServletRequest request) {
+
+        ErrorResponseDTO error = new ErrorResponseDTO();
+
+        error.setStatus_code(HttpStatus.FORBIDDEN.value());
+        error.setError(HttpStatus.FORBIDDEN.getReasonPhrase());
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponseDTO> handleIllegalStateException(

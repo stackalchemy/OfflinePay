@@ -7,12 +7,14 @@ import com.OfflinPay.DTO.response.AccountCreateResponseDTO;
 import com.OfflinPay.Entity.Account;
 import com.OfflinPay.Entity.AccountStatus;
 import com.OfflinPay.Entity.User;
+import com.OfflinPay.Entity.UserRole;
 import com.OfflinPay.Entity.UserStatus;
 import com.OfflinPay.Exception.DuplicateResourceException;
 import com.OfflinPay.Exception.ResourceNotFoundException;
 import com.OfflinPay.Repository.AccountRepository;
 import com.OfflinPay.Repository.UserRepository;
 import jakarta.transaction.Transactional;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -65,17 +67,36 @@ public class AccountService {
     }
 
 
+    // Authorized create account entry point for HTTP requests
+    @Transactional
+    public AccountCreateResponseDTO createAccount(
+            AccountCreateRequestDTO accountCreateRequestDTO,
+            String callerEmail) {
+        User caller = loadActiveCaller(callerEmail);
+        if (caller.getRole() != UserRole.ADMIN
+                && (accountCreateRequestDTO.getUserId() == null
+                    || !caller.getId().equals(accountCreateRequestDTO.getUserId()))) {
+            throw new AccessDeniedException("You cannot create an account for another user");
+        }
+        return createAccount(accountCreateRequestDTO);
+    }
+
+
     //Retrieve account by Id
-    public AccountCreateResponseDTO getAccountByID(Long Id){
+    public AccountCreateResponseDTO getAccountByID(Long Id, String callerEmail){
+        User caller = loadActiveCaller(callerEmail);
         Account account=accountRepository.findById(Id)
                 .orElseThrow(()->new ResourceNotFoundException("Account with id : " + Id + "does not exists"));
+        requireOwnerOrAdmin(caller, account);
         return mapToDTO(account);
     }
 
     //Retrieve by account number
-    public AccountCreateResponseDTO getAccountByAccountNumber(String accountNumber){
+    public AccountCreateResponseDTO getAccountByAccountNumber(String accountNumber, String callerEmail){
+        User caller = loadActiveCaller(callerEmail);
        Account account= accountRepository.findByAccountNumber(accountNumber)
                .orElseThrow(()->new ResourceNotFoundException("account with account number"+ accountNumber+ "does not exists"));
+        requireOwnerOrAdmin(caller, account);
               return mapToDTO(account);
     }
 
@@ -88,9 +109,14 @@ public class AccountService {
 
     //Block an account
     @Transactional
-    public AccountCreateResponseDTO blockAccount(Long accountId) {
+    public AccountCreateResponseDTO blockAccount(Long accountId, String callerEmail) {
+        User caller = loadActiveCaller(callerEmail);
+        requireAdmin(caller, "Only administrators can block accounts");
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("account didnt found"));
+        if (account.getUser() != null && account.getUser().getId().equals(caller.getId())) {
+            throw new AccessDeniedException("Administrators cannot block their own account");
+        }
         if (account.getStatus() != AccountStatus.ACTIVE) {
             throw new IllegalStateException("only Active accounts can be blocked");
         }
@@ -102,7 +128,9 @@ public class AccountService {
 
     //Unblocking an account
     @Transactional
-    public AccountCreateResponseDTO unblockAccount(Long accountId){
+    public AccountCreateResponseDTO unblockAccount(Long accountId, String callerEmail){
+        User caller = loadActiveCaller(callerEmail);
+        requireAdmin(caller, "Only administrators can unblock accounts");
        Account account= accountRepository.findById(accountId)
                .orElseThrow(()->new ResourceNotFoundException("account does not exists"));
 
@@ -116,9 +144,14 @@ public class AccountService {
 
     //closing an account
     @Transactional
-    public AccountCreateResponseDTO closeAccount(Long accountId){
+    public AccountCreateResponseDTO closeAccount(Long accountId, String callerEmail){
+        User caller = loadActiveCaller(callerEmail);
+        requireAdmin(caller, "Only administrators can close accounts");
         Account account= accountRepository.findById(accountId)
                 .orElseThrow(()->new ResourceNotFoundException("account does not exists"));
+        if (account.getUser() != null && account.getUser().getId().equals(caller.getId())) {
+            throw new AccessDeniedException("Administrators cannot close their own account");
+        }
 
         if(account.getStatus()!=AccountStatus.ACTIVE && account.getStatus()!=AccountStatus.BLOCKED){
             throw new IllegalStateException("only Acitve and Blocked accounts can be closed" );
@@ -130,7 +163,9 @@ public class AccountService {
 
     //fund the account
     @Transactional
-    public AccountCreateResponseDTO fundAccount(FundingRequestDTO request){
+    public AccountCreateResponseDTO fundAccount(FundingRequestDTO request, String callerEmail){
+        User caller = loadActiveCaller(callerEmail);
+        requireAdmin(caller, "Only administrators can fund accounts");
         Account account=accountRepository.findById(request.getAccountId())
                 .orElseThrow(()->new ResourceNotFoundException("account not found"));
         if(account.getStatus()!=AccountStatus.ACTIVE){
@@ -146,10 +181,34 @@ public class AccountService {
     }
 
     //getting account balance
-    public AccountBalanceResponseDTO getAccountBalance(Long accountId){
+    public AccountBalanceResponseDTO getAccountBalance(Long accountId, String callerEmail){
+        User caller = loadActiveCaller(callerEmail);
         Account account =accountRepository.findById(accountId)
                 .orElseThrow(()-> new ResourceNotFoundException("account not found"));
+        requireOwnerOrAdmin(caller, account);
         return mapToBalanceDto(account);
+    }
+
+    private User loadActiveCaller(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found"));
+        if (caller.getStatus() != UserStatus.ACTIVE) {
+            throw new AccessDeniedException("Authenticated user is not active");
+        }
+        return caller;
+    }
+
+    private void requireAdmin(User caller, String message) {
+        if (caller.getRole() != UserRole.ADMIN) {
+            throw new AccessDeniedException(message);
+        }
+    }
+
+    private void requireOwnerOrAdmin(User caller, Account account) {
+        if (caller.getRole() != UserRole.ADMIN
+                && (account.getUser() == null || !account.getUser().getId().equals(caller.getId()))) {
+            throw new AccessDeniedException("You cannot access another user's account");
+        }
     }
 
     //entity to balance dto

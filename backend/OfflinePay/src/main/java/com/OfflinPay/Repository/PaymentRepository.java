@@ -3,6 +3,7 @@ package com.OfflinPay.Repository;
 
 import com.OfflinPay.Entity.Account;
 import com.OfflinPay.Entity.PaymentTransaction;
+import com.OfflinPay.Entity.TransactionStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -35,8 +36,9 @@ public interface PaymentRepository extends JpaRepository<PaymentTransaction, Lon
     Optional<PaymentTransaction> findByIdempotencyKeyWithLock(
             @Param("idempotencyKey") String idempotencyKey);
 
+    long countByStatus(TransactionStatus status);
 
-
+    Page<PaymentTransaction> findAllByOrderByCreatedAtDesc(Pageable pageable);
 }
 
 

@@ -1,0 +1,45 @@
+sequenceDiagram
+    actor Receiver as Receiver User
+    participant RB as Receiver Browser (syncService.js)
+    participant API as OfflinePaymentController
+    participant SYNC as OfflinePaymentSyncService
+    participant VER as OfflinePaymentVerificationService
+    participant DB as MySQL
+
+    Receiver->>RB: Trigger manual Sync (isOnline = true, mutex free)
+    RB->>RB: Filter PENDING & direction === RECEIVED (skip SENT packets)
+    RB->>API: POST /api/v1/offline-payments/sync (Bearer JWT + packet)
+    API->>SYNC: synchronizePayment(jwt.sub, request)
+    SYNC->>SYNC: Calculate SHA-256 packetFingerprint & validate paymentId/amount
+    SYNC->>DB: Load authenticated receiver (must be ACTIVE)
+    SYNC->>DB: Preliminary authorization lookup (resolve senderAccountId)
+    SYNC->>DB: Lock sender & receiver Accounts (ordered by account ID)
+    SYNC->>SYNC: Verify receiver owns receiverAccount; both accounts ACTIVE
+    SYNC->>DB: Locking idempotency check by paymentId
+
+    alt Already settled with identical fingerprint & fields
+        SYNC-->>API: OfflinePaymentSyncResponseDTO (status: SUCCESS, already synchronized)
+        API-->>RB: 200 OK
+    else Reused paymentId with different details or fingerprint
+        SYNC-->>API: IllegalStateException (409 Conflict)
+        API-->>RB: 409 Conflict (keep local record for inspection)
+    else First-time settlement
+        SYNC->>DB: Lock OfflineWallet (ACTIVE)
+        SYNC->>DB: Lock sender Device (ACTIVE, belongs to sender account owner)
+        SYNC->>DB: Lock OfflineAuthorization (belongs to sender wallet)
+        SYNC->>DB: Re-check idempotency key with lock (REPEATABLE READ guard)
+        SYNC->>VER: verifyPaymentPacket(packet, lockedReceiver, lockedAuth, lockedDevice)
+        VER->>VER: Validate version=1, INR, timestamps, expiry, remaining amount & ECDSA P1363 sig
+        SYNC->>SYNC: Verify wallet invariants, maxTransactionAmount, balance & reservedBalance
+        SYNC->>DB: Debit wallet.balance & wallet.reservedBalance
+        SYNC->>DB: Decrement auth.remainingAmount (EXHAUSTED if zero)
+        SYNC->>DB: Credit receiverAccount.balance
+        SYNC->>DB: Insert PaymentTransaction (OFF-UUID, SUCCESS, idempotency_key, packet_fingerprint)
+        SYNC->>DB: Insert paired LedgerEntry rows (DEBIT wallet, CREDIT receiver account)
+        SYNC-->>API: Commit & return OfflinePaymentSyncResponseDTO (SUCCESS)
+        API-->>RB: 200 OK (status: SUCCESS)
+    end
+
+    RB->>RB: Mark local packet SETTLED only when response.status === SUCCESS
+    RB->>RB: Append entry to IndexedDB syncHistory
+    Note over Receiver,RB: Sender later reconciles SENT packets read-only via GET /api/v1/payments/me

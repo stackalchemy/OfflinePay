@@ -1,6 +1,7 @@
 package com.OfflinPay.Repository;
 
 import com.OfflinPay.Entity.Account;
+import com.OfflinPay.Entity.AccountStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
@@ -41,10 +42,5 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
             @Param("receiverAccountNumber") String receiverAccountNumber
     );
 
-
-
-
-
-
-
+    long countByStatus(AccountStatus status);
 }

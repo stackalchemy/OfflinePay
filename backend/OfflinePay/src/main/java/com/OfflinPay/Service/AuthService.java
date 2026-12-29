@@ -3,6 +3,7 @@ package com.OfflinPay.Service;
 
 import com.OfflinPay.DTO.request.LoginRequestDTO;
 import com.OfflinPay.DTO.response.LoginResponseDTO;
+import com.OfflinPay.Entity.UserRole;
 import com.OfflinPay.Security.CustomUserDetails;
 import com.OfflinPay.Security.JwtService;
 
@@ -47,6 +48,9 @@ public class AuthService {
                     (CustomUserDetails) authentication.getPrincipal();
 
             securityAuditService.loginSuccess(request.getEmail());
+            if (userDetails.getUser() != null && userDetails.getUser().getRole() == UserRole.ADMIN) {
+                securityAuditService.adminLoginSuccess(request.getEmail());
+            }
 
             String token = jwtService.generateToken(userDetails);
 

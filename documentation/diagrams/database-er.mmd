@@ -1,0 +1,105 @@
+erDiagram
+    users ||--o| Accounts : "owns (1:1)"
+    users ||--o{ devices : "registers (1:N)"
+    Accounts ||--o| offline_wallets : "links (1:1)"
+    offline_wallets ||--o{ offline_wallet_transactions : "records (1:N)"
+    offline_wallets ||--o{ offline_authorizations : "reserves (1:N)"
+    devices ||--o{ offline_authorizations : "bound to (1:N)"
+    Accounts ||--o{ payment_transactions : "sends (1:N)"
+    Accounts ||--o{ payment_transactions : "receives (1:N)"
+    payment_transactions ||--o{ LedgerEntry : "posts (1:N)"
+    offline_wallet_transactions ||--o{ LedgerEntry : "posts (1:N)"
+    Accounts ||--o{ LedgerEntry : "account entry (1:N)"
+    offline_wallets ||--o{ LedgerEntry : "wallet entry (1:N)"
+
+    users {
+        BIGINT id PK
+        VARCHAR fullName
+        VARCHAR email UK
+        VARCHAR phoneNumber UK
+        VARCHAR passwordHash
+        ENUM status "PENDING|ACTIVE|DEACTIVATED|SUSPENDED"
+        ENUM role "USER|ADMIN"
+        DATETIME createdAt
+    }
+
+    Accounts {
+        BIGINT Id PK
+        VARCHAR accountNumber UK
+        DECIMAL balance
+        ENUM status "ACTIVE|BLOCKED|CLOSED"
+        DATETIME createdAt
+        BIGINT user_id FK, UK
+    }
+
+    offline_wallets {
+        BIGINT id PK
+        BIGINT account_id FK, UK
+        DECIMAL balance
+        DECIMAL reservedBalance
+        DECIMAL maxBalance
+        DECIMAL maxTransactionAmount
+        ENUM status "ACTIVE|BLOCKED|CLOSED"
+        DATETIME createdAt
+        DATETIME updatedAt
+    }
+
+    offline_wallet_transactions {
+        BIGINT id PK
+        BIGINT offline_wallet_id FK
+        ENUM transactionType "LOAD|WITHDRAW|PAYMENT"
+        DECIMAL amount
+        ENUM status "SUCCESS|FAILED|PENDING"
+        VARCHAR reference UK
+        VARCHAR idempotency_key UK
+        DATETIME createdAt
+    }
+
+    devices {
+        BIGINT id PK
+        VARCHAR device_identifier UK
+        BIGINT user_id FK
+        TEXT public_key
+        VARCHAR deviceName
+        ENUM status "ACTIVE|REVOKED|BLOCKED"
+        DATETIME registeredAt
+        DATETIME updatedAt
+    }
+
+    offline_authorizations {
+        BIGINT id PK
+        VARCHAR authorizationId UK
+        BIGINT offline_wallet_id FK
+        BIGINT device_id FK
+        DECIMAL authorizedAmount
+        DECIMAL remainingAmount
+        ENUM status "ACTIVE|EXPIRED|REVOKED|EXHAUSTED"
+        DATETIME createdAt
+        DATETIME expiresAt
+        DATETIME updatedAt
+    }
+
+    payment_transactions {
+        BIGINT Id PK
+        VARCHAR transactionReference UK
+        BIGINT sender_account_id FK
+        BIGINT receiver_account_id FK
+        DECIMAL amount
+        ENUM status "PENDING|SUCCESS|FAILED"
+        VARCHAR idempotency_key UK
+        VARCHAR packet_fingerprint UK
+        VARCHAR failureReason
+        DATETIME createdAt
+        DATETIME completedAt
+    }
+
+    LedgerEntry {
+        BIGINT Id PK
+        BIGINT payment_transaction_id FK
+        BIGINT offline_wallet_transaction_id FK
+        BIGINT account_id FK
+        BIGINT offline_wallet_id FK
+        ENUM entryType "DEBIT|CREDIT"
+        DECIMAL amount
+        DATETIME createdAt
+    }

@@ -5,6 +5,8 @@ import com.OfflinPay.Entity.OfflineAuthorization;
 import com.OfflinPay.Entity.OfflineAuthorizationStatus;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -41,4 +43,19 @@ public interface OfflineAuthorizationRepository
     );
 
     List<OfflineAuthorization> findByDeviceIdAndStatus(Long id, OfflineAuthorizationStatus offlineAuthorizationStatus);
+
+    long countByStatus(OfflineAuthorizationStatus status);
+
+    @Query(
+            value = """
+                    SELECT a FROM OfflineAuthorization a
+                    JOIN FETCH a.offlineWallet w
+                    JOIN FETCH w.account acc
+                    JOIN FETCH acc.user u
+                    LEFT JOIN FETCH a.device d
+                    ORDER BY a.createdAt DESC
+                    """,
+            countQuery = "SELECT COUNT(a) FROM OfflineAuthorization a"
+    )
+    Page<OfflineAuthorization> findAllWithDetails(Pageable pageable);
 }

@@ -8,6 +8,9 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface OfflineWalletRepository
@@ -17,6 +20,8 @@ public interface OfflineWalletRepository
 
     boolean existsByAccount_Id(Long accountId);
 
+    List<OfflineWallet> findByAccount_IdIn(Collection<Long> accountIds);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
        SELECT w FROM OfflineWallet w
@@ -25,4 +30,10 @@ public interface OfflineWalletRepository
     Optional<OfflineWallet> findByAccountIdWithLock(
             @Param("accountId") Long accountId
     );
+
+    @Query("SELECT COALESCE(SUM(w.balance), 0) FROM OfflineWallet w")
+    BigDecimal sumTotalBalance();
+
+    @Query("SELECT COALESCE(SUM(w.reservedBalance), 0) FROM OfflineWallet w")
+    BigDecimal sumTotalReservedBalance();
 }

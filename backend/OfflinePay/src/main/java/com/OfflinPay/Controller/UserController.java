@@ -9,6 +9,7 @@ import com.OfflinPay.Service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -32,10 +33,15 @@ public class UserController {
 
     //update request
     @PatchMapping("/{id}")
-    public ResponseEntity<UserProfileResponse>updateUser(@PathVariable Long id,@RequestBody
-                                                       @Valid UserUpdateRequest userUpdateRequest){
+    public ResponseEntity<UserProfileResponse>updateUser(
+            @PathVariable Long id,
+            @RequestBody @Valid UserUpdateRequest userUpdateRequest,
+            Authentication authentication){
 
-        UserProfileResponse userProfileResponse=userservice.updateUser(id,userUpdateRequest);
+        UserProfileResponse userProfileResponse=userservice.updateUser(
+                id,
+                userUpdateRequest,
+                authentication.getName());
         return ResponseEntity.ok(userProfileResponse);
 
 
@@ -44,8 +50,10 @@ public class UserController {
 
     //deactivate account
     @PatchMapping("/{Id}/deactivate")
-            public ResponseEntity<String> deactivateUser(@PathVariable Long Id){
-         String message= userservice.deactivateUser(Id);
+            public ResponseEntity<String> deactivateUser(
+                    @PathVariable Long Id,
+                    Authentication authentication){
+         String message= userservice.deactivateUser(Id, authentication.getName());
         return   ResponseEntity.ok(message);
 
     }

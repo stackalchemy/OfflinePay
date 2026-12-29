@@ -1,0 +1,38 @@
+sequenceDiagram
+    actor Sender as Sender User
+    participant SB as Sender Browser (Web Crypto + IndexedDB)
+    participant API as Spring Boot Backend
+    participant DB as MySQL
+    participant RB as Receiver Browser (Scanner + IndexedDB)
+    actor Receiver as Receiver User
+
+    Note over Sender,DB: Phase 1 — Online Preparation
+    Sender->>SB: Generate ECDSA P-256 key pair (extractable: false)
+    SB->>SB: Store private CryptoKey in IndexedDB (device-key:email)
+    SB->>API: POST /api/v1/devices/register (public JWK only)
+    API->>DB: Save ACTIVE device
+    Sender->>API: POST /api/v1/offline-wallet/load (Idempotency-Key)
+    API->>DB: Debit main account, credit offline wallet + LedgerEntry
+    Sender->>API: POST /api/v1/offline-authorizations (device, amount, UTC expiresAt)
+    API->>DB: Increase reservedBalance, save ACTIVE authorization
+    RB->>API: GET /api/v1/devices/{deviceIdentifier}/public-key
+    API-->>RB: Active sender public JWK
+    RB->>RB: Cache key in senderPublicKeys store (conflict-checked)
+
+    Note over Sender,Receiver: Phase 2 — Offline QR Exchange (No Internet)
+    Sender->>SB: Enter receiver account number, amount (e.g. 200.00 INR), expiry
+    SB->>SB: Build canonical v1 JSON payload (9 ordered fields)
+    SB->>SB: Sign payload with non-extractable ECDSA P-256 key (64-byte P1363 Base64)
+    SB->>SB: Save outgoing SENT packet in pendingPayments
+    SB-->>Sender: Render QR PNG (qrcode)
+    Sender-->>Receiver: Present QR code (or image file)
+    Receiver->>RB: Scan QR / upload image (html5-qrcode)
+    RB->>RB: Validate packet structure, currency (INR), future expiresAt
+    RB->>RB: Verify ECDSA signature against cached active sender public key
+    alt Valid & not duplicate
+        RB->>RB: Store RECEIVED packet (status: PENDING, syncStatus: PENDING_SYNC)
+        RB-->>Receiver: Show local acceptance confirmation
+    else Invalid, expired, or conflicting paymentId
+        RB->>RB: Store in rejectedPayments (never overwrite valid pending record)
+        RB-->>Receiver: Show rejection reason
+    end
